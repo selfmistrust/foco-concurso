@@ -1,4 +1,5 @@
-import { Children, ReactNode, useEffect, useRef, useState } from 'react';
+import { Children, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Check, X } from 'lucide-react';
 
 interface SelectOption {
@@ -20,7 +21,10 @@ interface SelectProps {
 
 export function Select({ value = '', onChange, disabled = false, className = '', children }: SelectProps) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const options = Children.toArray(children).flatMap((child) => {
     if (typeof child !== 'object' || child === null || !('props' in child)) return [];
     const props = child.props as { value?: string; children?: ReactNode };
@@ -29,13 +33,44 @@ export function Select({ value = '', onChange, disabled = false, className = '',
   const selected = options.find((option) => option.value === value);
   const selectedIndex = options.findIndex((option) => option.value === value);
 
+  // The listbox is rendered in a portal so it is never clipped by a modal/card.
+  function updatePosition() {
+    const el = buttonRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const margin = 8;
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const openUp = spaceBelow < Math.min(256, spaceAbove);
+    setPos({
+      left: rect.left,
+      width: rect.width,
+      ...(openUp ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
+      maxHeight: Math.max(96, Math.min(256, openUp ? spaceAbove : spaceBelow)),
+    });
+  }
+
+  useLayoutEffect(() => {
+    if (open) updatePosition();
+    else setPos(null);
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const closeOnOutside = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (rootRef.current?.contains(target) || listRef.current?.contains(target)) return;
+      setOpen(false);
     };
+    const onViewportChange = () => updatePosition();
     document.addEventListener('mousedown', closeOnOutside);
-    return () => document.removeEventListener('mousedown', closeOnOutside);
+    window.addEventListener('scroll', onViewportChange, true);
+    window.addEventListener('resize', onViewportChange);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutside);
+      window.removeEventListener('scroll', onViewportChange, true);
+      window.removeEventListener('resize', onViewportChange);
+    };
   }, [open]);
 
   function choose(option: SelectOption) {
@@ -66,6 +101,7 @@ export function Select({ value = '', onChange, disabled = false, className = '',
   return (
     <div ref={rootRef} className={`relative ${className}`}>
       <button
+        ref={buttonRef}
         type="button"
         role="combobox"
         aria-expanded={open}
@@ -85,10 +121,12 @@ export function Select({ value = '', onChange, disabled = false, className = '',
         <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180 text-indigo-500' : ''}`} />
       </button>
 
-      {open && !disabled && (
+      {open && !disabled && pos && createPortal(
         <div
+          ref={listRef}
           role="listbox"
-          className="absolute left-0 right-0 z-[60] mt-2 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/30"
+          style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }}
+          className="z-[100] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/30"
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;
@@ -113,7 +151,8 @@ export function Select({ value = '', onChange, disabled = false, className = '',
               </button>
             );
           })}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

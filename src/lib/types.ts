@@ -102,7 +102,7 @@ export const DISCIPLINA_COLORS = [
   '#ec4899', '#8b5cf6', '#14b8a6', '#f97316', '#64748b',
 ];
 
-export const BANCAS = ['Cebraspe', 'FGV', 'FCC', 'Vunesp', 'Instituto Access', 'Consulplan', 'Outra'];
+export const BANCAS = ['Cebraspe', 'FGV', 'FCC', 'Vunesp', 'Instituto Access', 'Consulplan', 'IDIB', 'Outra'];
 
 export function todayISO(): string {
   return new Date().toISOString().slice(0, 10);

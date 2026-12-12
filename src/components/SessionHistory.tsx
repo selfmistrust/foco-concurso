@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Clock, History, Pencil, Trash2 } from 'lucide-react';
-import { AppData, SessaoEstudo, formatDateBR, formatSeconds, todayISO } from '@/lib/types';
+import { Clock, History, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AppData, SessaoEstudo, formatDateBR, formatSeconds, todayISO, uid } from '@/lib/types';
+import { planSpacedReviews } from '@/lib/reviews';
 import { EmptyState, Modal, Select } from '@/components/ui';
 
 interface Props {
@@ -26,12 +27,14 @@ export function SessionHistory({ data, update }: Props) {
   const [filterDisc, setFilterDisc] = useState('');
   const [limit, setLimit] = useState(10);
 
-  const [editing, setEditing] = useState<SessaoEstudo | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const [eDisc, setEDisc] = useState('');
   const [eTopico, setETopico] = useState('');
   const [eMinutos, setEMinutos] = useState('');
   const [eData, setEData] = useState(todayISO());
   const [eModo, setEModo] = useState<SessaoEstudo['modo']>('livre');
+  const [agendar, setAgendar] = useState(true);
 
   const sessoes = data.sessoes
     .filter((s) => !filterDisc || s.disciplina_id === filterDisc)
@@ -40,31 +43,53 @@ export function SessionHistory({ data, update }: Props) {
   const totalSeg = sessoes.reduce((a, s) => a + s.duracao_seg, 0);
   const editTopicos = data.topicos.filter((t) => t.disciplina_id === eDisc);
 
+  function openNew() {
+    setEditId(null);
+    setEDisc(''); setETopico('');
+    setEMinutos('60'); setEData(todayISO()); setEModo('livre');
+    setAgendar(true);
+    setFormOpen(true);
+  }
+
   function openEdit(s: SessaoEstudo) {
-    setEditing(s);
+    setEditId(s.id);
     setEDisc(s.disciplina_id ?? '');
     setETopico(s.topico_id ?? '');
     setEMinutos(String(Math.max(1, Math.round(s.duracao_seg / 60))));
     setEData(s.data);
     setEModo(s.modo);
+    setFormOpen(true);
   }
 
-  function saveEdit() {
-    if (!editing) return;
+  function saveSessao() {
     const segs = Math.round((Number(eMinutos) || 0) * 60);
     if (segs <= 0) return;
-    update((prev) => ({
-      ...prev,
-      sessoes: prev.sessoes.map((s) =>
-        s.id === editing.id
-          ? {
-              ...s, disciplina_id: eDisc || null, topico_id: eTopico || null,
-              duracao_seg: segs, data: eData || todayISO(), modo: eModo,
-            }
-          : s,
-      ),
-    }));
-    setEditing(null);
+    if (editId) {
+      update((prev) => ({
+        ...prev,
+        sessoes: prev.sessoes.map((s) =>
+          s.id === editId
+            ? {
+                ...s, disciplina_id: eDisc || null, topico_id: eTopico || null,
+                duracao_seg: segs, data: eData || todayISO(), modo: eModo,
+              }
+            : s,
+        ),
+      }));
+    } else {
+      const nova: SessaoEstudo = {
+        id: uid(), disciplina_id: eDisc || null, topico_id: eTopico || null,
+        duracao_seg: segs, data: eData || todayISO(), modo: eModo,
+      };
+      update((prev) => ({
+        ...prev,
+        sessoes: [...prev.sessoes, nova],
+        revisoes: agendar
+          ? [...prev.revisoes, ...planSpacedReviews(prev, nova.disciplina_id, nova.topico_id)]
+          : prev.revisoes,
+      }));
+    }
+    setFormOpen(false);
   }
 
   function remove(s: SessaoEstudo) {
@@ -84,15 +109,20 @@ export function SessionHistory({ data, update }: Props) {
             {sessoes.length} {sessoes.length === 1 ? 'sessão' : 'sessões'} · {formatSeconds(totalSeg)} no total
           </p>
         </div>
-        <Select className="sm:w-64" value={filterDisc} onChange={(e) => { setFilterDisc(e.target.value); setLimit(10); }}>
-          <option value="">Todas as disciplinas</option>
-          {data.disciplinas.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
-        </Select>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <Select className="sm:w-56" value={filterDisc} onChange={(e) => { setFilterDisc(e.target.value); setLimit(10); }}>
+            <option value="">Todas as disciplinas</option>
+            {data.disciplinas.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
+          </Select>
+          <button onClick={openNew} className="btn-primary shrink-0">
+            <Plus className="w-4 h-4" /> Sessão manual
+          </button>
+        </div>
       </div>
 
       {sessoes.length === 0 ? (
         <EmptyState icon={<History className="w-6 h-6" />} title="Nenhuma sessão registrada"
-          description="Use o cronômetro para registrar seu tempo de estudo. As sessões salvas aparecem aqui." />
+          description="Use o cronômetro ou adicione uma sessão manualmente. As sessões salvas aparecem aqui." />
       ) : (
         <>
           <ul className="space-y-2">
@@ -131,47 +161,52 @@ export function SessionHistory({ data, update }: Props) {
         </>
       )}
 
-      <Modal open={editing !== null} onClose={() => setEditing(null)} title="Editar sessão de estudo">
-        {editing && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="label">Matéria</label>
-                <Select value={eDisc} onChange={(e) => { setEDisc(e.target.value); setETopico(''); }}>
-                  <option value="">Geral</option>
-                  {data.disciplinas.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
-                </Select>
-              </div>
-              <div>
-                <label className="label">Tópico</label>
-                <Select value={eTopico} onChange={(e) => setETopico(e.target.value)} disabled={!eDisc}>
-                  <option value="">Nenhum</option>
-                  {editTopicos.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
-                </Select>
-              </div>
+      <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editId ? 'Editar sessão de estudo' : 'Nova sessão manual'}>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label">Matéria</label>
+              <Select value={eDisc} onChange={(e) => { setEDisc(e.target.value); setETopico(''); }}>
+                <option value="">Geral</option>
+                {data.disciplinas.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
+              </Select>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="label">Duração (min) *</label>
-                <input type="number" min="1" className="input" value={eMinutos}
-                  onChange={(e) => setEMinutos(e.target.value)} />
-              </div>
-              <div>
-                <label className="label">Data</label>
-                <input type="date" className="input" value={eData} onChange={(e) => setEData(e.target.value)} />
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <label className="label">Modo</label>
-                <Select value={eModo} onChange={(e) => setEModo(e.target.value as SessaoEstudo['modo'])}>
-                  {MODOS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-                </Select>
-              </div>
+            <div>
+              <label className="label">Tópico</label>
+              <Select value={eTopico} onChange={(e) => setETopico(e.target.value)} disabled={!eDisc}>
+                <option value="">Nenhum</option>
+                {editTopicos.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+              </Select>
             </div>
-            <button onClick={saveEdit} className="btn-primary w-full" disabled={!eMinutos || Number(eMinutos) <= 0}>
-              Salvar alterações
-            </button>
           </div>
-        )}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="label">Duração (min) *</label>
+              <input type="number" min="1" className="input" value={eMinutos}
+                onChange={(e) => setEMinutos(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Data</label>
+              <input type="date" className="input" value={eData} onChange={(e) => setEData(e.target.value)} />
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <label className="label">Modo</label>
+              <Select value={eModo} onChange={(e) => setEModo(e.target.value as SessaoEstudo['modo'])}>
+                {MODOS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+              </Select>
+            </div>
+          </div>
+          {!editId && (
+            <label className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input type="checkbox" checked={agendar} onChange={(e) => setAgendar(e.target.checked)}
+                className="mt-0.5 rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500" />
+              <span>Agendar revisões espaçadas deste bloco (25/50 dias, ajustadas ao prazo da prova)</span>
+            </label>
+          )}
+          <button onClick={saveSessao} className="btn-primary w-full" disabled={!eMinutos || Number(eMinutos) <= 0}>
+            {editId ? 'Salvar alterações' : 'Adicionar sessão'}
+          </button>
+        </div>
       </Modal>
     </div>
   );
