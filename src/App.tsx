@@ -8,6 +8,7 @@ import { useStore } from '@/hooks/useStore';
 import { TimerProvider, useTimer } from '@/hooks/useTimer';
 import { TimerWidget } from '@/components/TimerWidget';
 import { MiniTimer } from '@/components/MiniTimer';
+import { SessionHistory } from '@/components/SessionHistory';
 import { Dashboard } from '@/pages/Dashboard';
 import { Edital } from '@/pages/Edital';
 import { Ciclo } from '@/pages/Ciclo';
@@ -16,6 +17,7 @@ import { Revisoes } from '@/pages/Revisoes';
 import { CadernoErros } from '@/pages/CadernoErros';
 import { Configuracoes } from '@/pages/Configuracoes';
 import { reviewBuckets, streakDays } from '@/lib/stats';
+import { planSpacedReviews } from '@/lib/reviews';
 
 const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -47,7 +49,11 @@ function HeaderTimerButton() {
 export default function App() {
   const { data, update } = useStore();
   const saveSession = (s: SessaoEstudo) => {
-    update((prev) => ({ ...prev, sessoes: [...prev.sessoes, s] }));
+    update((prev) => ({
+      ...prev,
+      sessoes: [...prev.sessoes, s],
+      revisoes: [...prev.revisoes, ...planSpacedReviews(prev, s.disciplina_id, s.topico_id)],
+    }));
   };
   return (
     <TimerProvider data={data} onSave={saveSession}>
@@ -192,6 +198,7 @@ function AppShell() {
                   </p>
                 </div>
                 <TimerWidget data={data} />
+                <SessionHistory data={data} update={update} />
               </div>
             )}
             {page === 'edital' && <Edital data={data} update={update} />}

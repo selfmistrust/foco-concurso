@@ -29,7 +29,7 @@ const TimerContext = createContext<TimerState | null>(null);
 const POMODORO_FOCUS = 50 * 60;
 const POMODORO_BREAK = 10 * 60;
 
-export function TimerProvider({ data, onSave, children }: {
+export function TimerProvider({ onSave, children }: {
   data: { disciplinas: { id: string; nome: string }[] };
   onSave: (s: SessaoEstudo) => void;
   children: ReactNode;

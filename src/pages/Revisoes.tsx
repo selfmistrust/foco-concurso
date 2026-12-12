@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { AlertCircle, CalendarClock, CalendarDays, CheckCircle2, Clock, Plus } from 'lucide-react';
-import { AppData, Revisao, addDaysISO, formatDateBR, todayISO, uid } from '@/lib/types';
+import { AlertCircle, CalendarDays, CheckCircle2, Clock, Plus } from 'lucide-react';
+import { AppData, Revisao, formatDateBR, todayISO, uid } from '@/lib/types';
 import { reviewBuckets } from '@/lib/stats';
-import { Modal, EmptyState, Select } from '@/components/ui';
+import { Modal, Select } from '@/components/ui';
+import { EvocationTrainer } from '@/components/EvocationTrainer';
 
 interface Props {
   data: AppData;
@@ -62,7 +63,7 @@ export function Revisoes({ data, update }: Props) {
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-200">{rev.descricao}</p>
                   <p className="text-xs text-slate-400 mt-0.5">
                     {d?.nome ?? 'Geral'} · programada para {formatDateBR(rev.data_programada)}
-                    {rev.tipo !== 'manual' && ` · ciclo ${rev.tipo}`}
+                    {rev.tipo !== 'manual' && ` · ${rev.tipo === 'evocacao' ? 'evocação' : `ciclo ${rev.tipo}`}`}
                   </p>
                 </div>
                 <button onClick={() => marcarRevisado(rev.id)}
@@ -83,11 +84,13 @@ export function Revisoes({ data, update }: Props) {
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100">Revisões Espaçadas</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Ciclo automático de 1, 7, 15 e 30 dias após cada bateria de questões registrada.
+            Ciclos de 25 e 50 dias (comprimidos conforme o prazo da prova), agendados ao fim de cada bloco de estudo.
           </p>
         </div>
         <button onClick={() => setShowAdd(true)} className="btn-primary"><Plus className="w-4 h-4" /> Revisão manual</button>
       </div>
+
+      <EvocationTrainer data={data} update={update} />
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {section('Atrasadas', <AlertCircle className="w-4 h-4 text-rose-500" />, buckets.late, 'rose',

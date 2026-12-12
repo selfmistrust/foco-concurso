@@ -1,6 +1,6 @@
 import {
-  AppData, BateriaQuestoes, BlocoCiclo, Concurso, Disciplina, Erro, Revisao,
-  Simulado, SessaoEstudo, Topico, addDaysISO, uid,
+  AppData, BateriaQuestoes, Erro, Revisao,
+  SessaoEstudo, Topico, addDaysISO, uid,
 } from './types';
 
 export const EMPTY_DATA: AppData = {
@@ -258,15 +258,15 @@ export function buildSampleData(): AppData {
     data_programada: addDaysISO(offset), concluida, concluida_em: concluida ? addDaysISO(0) : null,
   });
   data.revisoes = [
-    r(ids.port, top.port[0].id, 'Revisão: Interpretação de Texto', '1d', -2),
-    r(ids.const, top.const[0].id, 'Revisão: Princípios Fundamentais', '7d', -1),
-    r(ids.info, top.info[1].id, 'Revisão: Segurança da Informação', '1d', 0),
-    r(ids.port, top.port[2].id, 'Revisão: Concordância Verbal', '7d', 0),
-    r(ids.adm, top.adm[1].id, 'Revisão: Gestão de Processos', '15d', 1),
-    r(ids.rlm, top.rlm[0].id, 'Revisão: Proposições Lógicas', '7d', 2),
-    r(ids.const, top.const[1].id, 'Revisão: Direitos e Garantias', '30d', 4),
-    r(ids.port, top.port[1].id, 'Revisão: Crase', '1d', 0, true),
-    r(ids.rlm, top.rlm[1].id, 'Revisão: Análise Combinatória', '1d', -3, true),
+    r(ids.port, top.port[0].id, 'Revisão 25d: Interpretação de Texto', '25d', -2),
+    r(ids.const, top.const[0].id, 'Revisão 25d: Princípios Fundamentais', '25d', -1),
+    r(ids.info, top.info[1].id, 'Revisão 25d: Segurança da Informação', '25d', 0),
+    r(ids.port, top.port[2].id, 'Revisão 25d: Concordância Verbal', '25d', 0),
+    r(ids.adm, top.adm[1].id, 'Revisão 50d: Gestão de Processos', '50d', 1),
+    r(ids.rlm, top.rlm[0].id, 'Revisão 25d: Proposições Lógicas', '25d', 2),
+    r(ids.const, top.const[1].id, 'Revisão 50d: Direitos e Garantias', '50d', 4),
+    r(ids.port, top.port[1].id, 'Revisão 25d: Crase', '25d', 0, true),
+    r(ids.rlm, top.rlm[1].id, 'Revisão 25d: Análise Combinatória', '25d', -3, true),
   ];
 
   // Mistake notebook

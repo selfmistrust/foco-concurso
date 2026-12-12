@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import {
-  AlertTriangle, Award, ClipboardList, FileQuestion, Filter, Plus, Target, Timer, Trash2, TrendingUp, X,
+  AlertTriangle, Award, ClipboardList, Copy, FileQuestion, Filter, Pencil, Plus, Target, Timer, Trash2, TrendingUp, X,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { AppData, BANCAS, BateriaQuestoes, Revisao, Simulado, addDaysISO, formatDateBR, todayISO, uid } from '@/lib/types';
+import { AppData, BANCAS, BateriaQuestoes, Simulado, formatDateBR, todayISO, uid } from '@/lib/types';
 import { batteryStatus, sortBaterias } from '@/lib/stats';
+import { planSpacedReviews } from '@/lib/reviews';
 import { Modal, EmptyState, Select } from '@/components/ui';
 
 interface Props {
@@ -24,19 +25,23 @@ export function Questoes({ data, update }: Props) {
   const [showSim, setShowSim] = useState(false);
 
   // Bateria form
+  const [editBatId, setEditBatId] = useState<string | null>(null);
   const [bDisc, setBDisc] = useState('');
   const [bTopico, setBTopico] = useState('');
   const [bBanca, setBBanca] = useState('Cebraspe');
   const [bTotal, setBTotal] = useState('20');
   const [bAcertos, setBAcertos] = useState('');
+  const [bData, setBData] = useState(todayISO());
 
   // Simulado form
+  const [editSimId, setEditSimId] = useState<string | null>(null);
   const [sNome, setSNome] = useState('');
   const [sTotal, setSTotal] = useState('60');
   const [sAcertos, setSAcertos] = useState('');
   const [sTempo, setSTempo] = useState('240');
   const [sDisc, setSDisc] = useState('');
   const [sTopico, setSTopico] = useState('');
+  const [sData, setSData] = useState(todayISO());
 
   // Filtros compartilhados entre baterias e simulados
   const [filterDisc, setFilterDisc] = useState('');
@@ -64,41 +69,107 @@ export function Questoes({ data, update }: Props) {
       pct: s.total_questoes > 0 ? Math.round((s.acertos / s.total_questoes) * 100) : 0,
     }));
 
+  function openNewBateria() {
+    setEditBatId(null);
+    setBDisc(''); setBTopico(''); setBBanca('Cebraspe');
+    setBTotal('20'); setBAcertos(''); setBData(todayISO());
+    setShowBat(true);
+  }
+
+  function openEditBateria(b: BateriaQuestoes) {
+    setEditBatId(b.id);
+    setBDisc(b.disciplina_id); setBTopico(b.topico_id ?? ''); setBBanca(b.banca);
+    setBTotal(String(b.total)); setBAcertos(String(b.acertos)); setBData(b.data);
+    setShowBat(true);
+  }
+
+  function duplicateBateria(b: BateriaQuestoes) {
+    openEditBateria(b);
+    setEditBatId(null);
+    setBData(todayISO());
+  }
+
   function saveBateria() {
     const total = Number(bTotal);
     const acertos = Number(bAcertos);
     if (!bDisc || !total || Number.isNaN(acertos) || acertos < 0 || acertos > total) return;
-    const nova: BateriaQuestoes = {
-      id: uid(), disciplina_id: bDisc, topico_id: bTopico || null,
-      banca: bBanca, total, acertos, data: todayISO(),
-    };
-    const novasRevisoes: Revisao[] = [];
-    const disc = data.disciplinas.find((d) => d.id === bDisc);
-    for (const offset of [1, 7, 15, 30]) {
-      novasRevisoes.push({
+    if (editBatId) {
+      update((prev) => ({
+        ...prev,
+        baterias: prev.baterias.map((b) =>
+          b.id === editBatId
+            ? { ...b, disciplina_id: bDisc, topico_id: bTopico || null, banca: bBanca, total, acertos, data: bData }
+            : b,
+        ),
+      }));
+    } else {
+      const nova: BateriaQuestoes = {
         id: uid(), disciplina_id: bDisc, topico_id: bTopico || null,
-        descricao: `Revisão: questões de ${disc?.nome ?? 'disciplina'} (${bBanca})`,
-        tipo: `${offset}d`, data_programada: addDaysISO(offset), concluida: false, concluida_em: null,
-      });
+        banca: bBanca, total, acertos, data: bData || todayISO(),
+      };
+      update((prev) => ({
+        ...prev,
+        baterias: [...prev.baterias, nova],
+        revisoes: [...prev.revisoes, ...planSpacedReviews(prev, bDisc, bTopico || null, 'questoes')],
+      }));
     }
-    update((prev) => ({ ...prev, baterias: [...prev.baterias, nova], revisoes: [...prev.revisoes, ...novasRevisoes] }));
-    setBDisc(''); setBTopico(''); setBAcertos(''); setShowBat(false);
+    setEditBatId(null);
+    setBDisc(''); setBTopico(''); setBAcertos('');
+    setShowBat(false);
+  }
+
+  function openNewSimulado() {
+    setEditSimId(null);
+    setSNome(''); setSTotal('60'); setSAcertos(''); setSTempo('240');
+    setSDisc(''); setSTopico(''); setSData(todayISO());
+    setShowSim(true);
+  }
+
+  function openEditSimulado(s: Simulado) {
+    setEditSimId(s.id);
+    setSNome(s.nome); setSTotal(String(s.total_questoes)); setSAcertos(String(s.acertos));
+    setSTempo(String(s.tempo_min)); setSDisc(s.disciplina_id ?? ''); setSTopico(s.topico_id ?? '');
+    setSData(s.data);
+    setShowSim(true);
+  }
+
+  function duplicateSimulado(s: Simulado) {
+    openEditSimulado(s);
+    setEditSimId(null);
+    setSNome(`${s.nome} (cópia)`);
+    setSData(todayISO());
   }
 
   function saveSimulado() {
     const total = Number(sTotal);
     const acertos = Number(sAcertos);
     if (!sNome.trim() || !total || Number.isNaN(acertos) || acertos < 0 || acertos > total) return;
-    update((prev) => ({
-      ...prev,
-      simulados: [...prev.simulados, {
-        id: uid(), concurso_id: prev.concursos[0]?.id ?? null,
-        disciplina_id: sDisc || null, topico_id: sTopico || null,
-        nome: sNome.trim(), total_questoes: total, acertos,
-        tempo_min: Number(sTempo) || 0, data: todayISO(),
-      }],
-    }));
-    setSNome(''); setSAcertos(''); setSDisc(''); setSTopico(''); setShowSim(false);
+    if (editSimId) {
+      update((prev) => ({
+        ...prev,
+        simulados: prev.simulados.map((s) =>
+          s.id === editSimId
+            ? {
+                ...s, nome: sNome.trim(), disciplina_id: sDisc || null, topico_id: sTopico || null,
+                total_questoes: total, acertos, tempo_min: Number(sTempo) || 0, data: sData,
+              }
+            : s,
+        ),
+      }));
+    } else {
+      update((prev) => ({
+        ...prev,
+        simulados: [...prev.simulados, {
+          id: uid(), concurso_id: prev.concursos[0]?.id ?? null,
+          disciplina_id: sDisc || null, topico_id: sTopico || null,
+          nome: sNome.trim(), total_questoes: total, acertos,
+          tempo_min: Number(sTempo) || 0, data: sData || todayISO(),
+        }],
+      }));
+    }
+    setEditSimId(null);
+    setSNome(''); setSAcertos(''); setSDisc(''); setSTopico('');
+    setShowSim(false);
   }
 
   return (
@@ -111,10 +182,10 @@ export function Questoes({ data, update }: Props) {
           </p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setShowBat(true)} className="btn-primary" disabled={data.disciplinas.length === 0}>
+          <button onClick={openNewBateria} className="btn-primary" disabled={data.disciplinas.length === 0}>
             <Plus className="w-4 h-4" /> Bateria de questões
           </button>
-          <button onClick={() => setShowSim(true)} className="btn-secondary">
+          <button onClick={openNewSimulado} className="btn-secondary">
             <Plus className="w-4 h-4" /> Simulado
           </button>
         </div>
@@ -196,11 +267,22 @@ export function Questoes({ data, update }: Props) {
                     </div>
                     <div className="flex items-center justify-between mt-2">
                       <p className="text-sm text-slate-500 dark:text-slate-400">{b.acertos}/{b.total} acertos</p>
-                      <button
-                        onClick={() => { if (confirm('Excluir esta bateria?')) update((prev) => ({ ...prev, baterias: prev.baterias.filter((x) => x.id !== b.id) })); }}
-                        className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-0.5">
+                        <button onClick={() => openEditBateria(b)} title="Editar bateria"
+                          className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 transition-colors">
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => duplicateBateria(b)} title="Duplicar bateria"
+                          className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 transition-colors">
+                          <Copy className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => { if (confirm('Excluir esta bateria?')) update((prev) => ({ ...prev, baterias: prev.baterias.filter((x) => x.id !== b.id) })); }}
+                          title="Excluir bateria"
+                          className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -268,11 +350,22 @@ export function Questoes({ data, update }: Props) {
                         {diff >= 0 ? '+' : ''}{diff} pts vs anterior
                       </span>
                     )}
-                    <button
-                      onClick={() => { if (confirm('Excluir este simulado?')) update((prev) => ({ ...prev, simulados: prev.simulados.filter((x) => x.id !== s.id) })); }}
-                      className="p-2 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors self-end sm:self-center">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-0.5 self-end sm:self-center">
+                      <button onClick={() => openEditSimulado(s)} title="Editar simulado"
+                        className="p-2 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 transition-colors">
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => duplicateSimulado(s)} title="Duplicar simulado"
+                        className="p-2 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 transition-colors">
+                        <Copy className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => { if (confirm('Excluir este simulado?')) update((prev) => ({ ...prev, simulados: prev.simulados.filter((x) => x.id !== s.id) })); }}
+                        title="Excluir simulado"
+                        className="p-2 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -282,7 +375,7 @@ export function Questoes({ data, update }: Props) {
       )}
 
       {/* Modals */}
-      <Modal open={showBat} onClose={() => setShowBat(false)} title="Nova bateria de questões">
+      <Modal open={showBat} onClose={() => { setShowBat(false); setEditBatId(null); }} title={editBatId ? 'Editar bateria de questões' : 'Nova bateria de questões'}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -300,13 +393,19 @@ export function Questoes({ data, update }: Props) {
               </Select>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Data</label>
+              <input type="date" className="input" value={bData} onChange={(e) => setBData(e.target.value)} />
+            </div>
             <div>
               <label className="label">Banca</label>
               <Select value={bBanca} onChange={(e) => setBBanca(e.target.value)}>
                 {BANCAS.map((b) => <option key={b} value={b}>{b}</option>)}
               </Select>
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label">Total *</label>
               <input type="number" min="1" className="input" value={bTotal} onChange={(e) => setBTotal(e.target.value)} />
@@ -322,12 +421,12 @@ export function Questoes({ data, update }: Props) {
             </p>
           )}
           <button onClick={saveBateria} className="btn-primary w-full" disabled={!bDisc || !bAcertos}>
-            Salvar bateria (gera revisões automáticas)
+            {editBatId ? 'Salvar alterações' : 'Salvar bateria (gera revisões automáticas)'}
           </button>
         </div>
       </Modal>
 
-      <Modal open={showSim} onClose={() => setShowSim(false)} title="Novo simulado">
+      <Modal open={showSim} onClose={() => { setShowSim(false); setEditSimId(null); }} title={editSimId ? 'Editar simulado' : 'Novo simulado'}>
         <div className="space-y-4">
           <div>
             <label className="label">Nome do simulado *</label>
@@ -350,7 +449,7 @@ export function Questoes({ data, update }: Props) {
               </Select>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="label">Total de questões *</label>
               <input type="number" min="1" className="input" value={sTotal} onChange={(e) => setSTotal(e.target.value)} />
@@ -363,9 +462,13 @@ export function Questoes({ data, update }: Props) {
               <label className="label">Tempo (min)</label>
               <input type="number" min="0" className="input" value={sTempo} onChange={(e) => setSTempo(e.target.value)} />
             </div>
+            <div>
+              <label className="label">Data</label>
+              <input type="date" className="input" value={sData} onChange={(e) => setSData(e.target.value)} />
+            </div>
           </div>
           <button onClick={saveSimulado} className="btn-primary w-full" disabled={!sNome.trim() || !sAcertos}>
-            Salvar simulado
+            {editSimId ? 'Salvar alterações' : 'Salvar simulado'}
           </button>
         </div>
       </Modal>

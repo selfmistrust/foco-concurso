@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Cat, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { BookOpen, Cat, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import { AppData, Erro, formatDateBR, todayISO, uid } from '@/lib/types';
 import { Modal, EmptyState, Select } from '@/components/ui';
 
@@ -10,6 +10,7 @@ interface Props {
 
 export function CadernoErros({ data, update }: Props) {
   const [showAdd, setShowAdd] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const [filtroDisc, setFiltroDisc] = useState('');
   const [busca, setBusca] = useState('');
 
@@ -36,20 +37,56 @@ export function CadernoErros({ data, update }: Props) {
 
   const allTags = Array.from(new Set(data.erros.flatMap((e) => e.tags.split(',').map((t) => t.trim()).filter(Boolean))));
 
+  function resetForm() {
+    setDisciplinaId(''); setTopicoId(''); setEnunciado(''); setMotivo(''); setPuloGato(''); setTags('');
+    setEditId(null);
+  }
+
+  function openNew() {
+    resetForm();
+    setShowAdd(true);
+  }
+
+  function openEdit(e: Erro) {
+    setEditId(e.id);
+    setDisciplinaId(e.disciplina_id ?? '');
+    setTopicoId(e.topico_id ?? '');
+    setEnunciado(e.enunciado);
+    setMotivo(e.motivo);
+    setPuloGato(e.pulo_gato);
+    setTags(e.tags);
+    setShowAdd(true);
+  }
+
   function save() {
     if (!enunciado.trim()) return;
-    const novo: Erro = {
-      id: uid(),
-      disciplina_id: disciplinaId || null,
-      topico_id: topicoId || null,
-      enunciado: enunciado.trim(),
-      motivo: motivo.trim(),
-      pulo_gato: puloGato.trim(),
-      tags: tags.trim(),
-      data: todayISO(),
-    };
-    update((prev) => ({ ...prev, erros: [...prev.erros, novo] }));
-    setDisciplinaId(''); setTopicoId(''); setEnunciado(''); setMotivo(''); setPuloGato(''); setTags('');
+    if (editId) {
+      update((prev) => ({
+        ...prev,
+        erros: prev.erros.map((e) =>
+          e.id === editId
+            ? {
+                ...e, disciplina_id: disciplinaId || null, topico_id: topicoId || null,
+                enunciado: enunciado.trim(), motivo: motivo.trim(),
+                pulo_gato: puloGato.trim(), tags: tags.trim(),
+              }
+            : e,
+        ),
+      }));
+    } else {
+      const novo: Erro = {
+        id: uid(),
+        disciplina_id: disciplinaId || null,
+        topico_id: topicoId || null,
+        enunciado: enunciado.trim(),
+        motivo: motivo.trim(),
+        pulo_gato: puloGato.trim(),
+        tags: tags.trim(),
+        data: todayISO(),
+      };
+      update((prev) => ({ ...prev, erros: [...prev.erros, novo] }));
+    }
+    resetForm();
     setShowAdd(false);
   }
 
@@ -64,7 +101,7 @@ export function CadernoErros({ data, update }: Props) {
               : 'Registre por que errou questões importantes para não repetir.'}
           </p>
         </div>
-        <button onClick={() => setShowAdd(true)} className="btn-primary"><Plus className="w-4 h-4" /> Novo registro</button>
+        <button onClick={openNew} className="btn-primary"><Plus className="w-4 h-4" /> Novo registro</button>
       </div>
 
       {/* Filters */}
@@ -114,10 +151,18 @@ export function CadernoErros({ data, update }: Props) {
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: d?.cor ?? '#64748b' }} />
                     <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{d?.nome ?? 'Geral'} · {formatDateBR(e.data)}</p>
                   </div>
-                  <button onClick={() => { if (confirm('Excluir este registro?')) update((prev) => ({ ...prev, erros: prev.erros.filter((x) => x.id !== e.id) })); }}
-                    className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button onClick={() => openEdit(e)}
+                      className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 transition-colors"
+                      title="Editar registro">
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button onClick={() => { if (confirm('Excluir este registro?')) update((prev) => ({ ...prev, erros: prev.erros.filter((x) => x.id !== e.id) })); }}
+                      className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors"
+                      title="Excluir registro">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <p className="mt-2 text-sm font-medium text-slate-800 dark:text-slate-100 flex gap-2">
                   <BookOpen className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" /> {e.enunciado}
@@ -148,7 +193,7 @@ export function CadernoErros({ data, update }: Props) {
         </div>
       )}
 
-      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Novo registro de erro">
+      <Modal open={showAdd} onClose={() => { setShowAdd(false); resetForm(); }} title={editId ? 'Editar registro de erro' : 'Novo registro de erro'}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -186,7 +231,9 @@ export function CadernoErros({ data, update }: Props) {
             <input className="input" value={tags} onChange={(e) => setTags(e.target.value)}
               placeholder="Ex: crase, concordancia" />
           </div>
-          <button onClick={save} className="btn-primary w-full" disabled={!enunciado.trim()}>Salvar registro</button>
+          <button onClick={save} className="btn-primary w-full" disabled={!enunciado.trim()}>
+            {editId ? 'Salvar alterações' : 'Salvar registro'}
+          </button>
         </div>
       </Modal>
     </div>

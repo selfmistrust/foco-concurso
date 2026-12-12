@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, CheckCircle2, Clock, Plus, Repeat, Trash2, Zap } from 'lucide-react';
 import { AppData, uid } from '@/lib/types';
+import { planSpacedReviews } from '@/lib/reviews';
 import { Modal, Select } from '@/components/ui';
 
 interface Props {
@@ -49,7 +50,11 @@ export function Ciclo({ data, update }: Props) {
       modo: 'ciclo' as const,
       data: new Date().toISOString().slice(0, 10),
     };
-    update((prev) => ({ ...prev, sessoes: [...prev.sessoes, sessao] }));
+    update((prev) => ({
+      ...prev,
+      sessoes: [...prev.sessoes, sessao],
+      revisoes: [...prev.revisoes, ...planSpacedReviews(prev, sessao.disciplina_id, null)],
+    }));
     setCurrent((c) => (c + 1) % Math.max(1, blocos.length));
   }
 

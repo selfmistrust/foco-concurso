@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  BookOpen, ChevronDown, ChevronRight, Layers, Pencil,
+  ChevronDown, ChevronRight, Layers, Pencil,
   Plus, School, Trash2,
 } from 'lucide-react';
 import { AppData, Concurso, Disciplina, DISCIPLINA_COLORS, Topico, uid } from '@/lib/types';
