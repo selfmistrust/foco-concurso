@@ -9,6 +9,7 @@ import {
 } from '@/lib/stats';
 import { StatCard, ProgressBar, EmptyState } from '@/components/ui';
 import { TimerWidget } from '@/components/TimerWidget';
+import { ExamCountdown } from '@/components/ExamCountdown';
 
 interface Props {
   data: AppData;
@@ -46,6 +47,8 @@ export function Dashboard({ data, onNavigate }: Props) {
         </p>
         {edital.total > 0 && <ProgressBar pct={edital.pct} className="mt-2 max-w-md" />}
       </div>
+
+      <ExamCountdown data={data} onNavigate={onNavigate} />
 
       {/* KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SessaoEstudo } from '@/lib/types';
 import {
   BookOpen, ChevronsLeft, CircleCheck, Flame, LayoutDashboard,
@@ -31,12 +31,12 @@ const NAV = [
 
 type PageId = (typeof NAV)[number]['id'] | 'config';
 
-function HeaderTimerButton() {
+function HeaderTimerButton({ onOpen }: { onOpen: () => void }) {
   const t = useTimer();
   const active = t.running || t.elapsed > 0;
   return (
     <button
-      onClick={() => { t.setMinimized(false); }}
+      onClick={() => { t.setMinimized(false); onOpen(); }}
       className="relative p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
       title="Modo Foco"
     >
@@ -81,6 +81,18 @@ function AppShell() {
     document.documentElement.classList.toggle('dark', dark);
     try { localStorage.setItem('fococoncurso:dark', dark ? '1' : '0'); } catch { /* noop */ }
   }, [dark]);
+
+  // Timer: collapse into the floating widget when leaving pages that show it.
+  const timer = useTimer();
+  const timerActiveRef = useRef(false);
+  timerActiveRef.current = timer.running || timer.elapsed > 0;
+  const setTimerMinimizedRef = useRef(timer.setMinimized);
+  setTimerMinimizedRef.current = timer.setMinimized;
+  useEffect(() => {
+    const fullTimerVisible = page === 'foco' || page === 'dashboard';
+    if (fullTimerVisible) setTimerMinimizedRef.current(false);
+    else if (timerActiveRef.current) setTimerMinimizedRef.current(true);
+  }, [page]);
 
   const pendingReviews = useMemo(() => {
     const b = reviewBuckets(data);
@@ -176,7 +188,7 @@ function AppShell() {
               {backend === 'supabase' ? <Wifi className="w-3.5 h-3.5 text-emerald-500" /> : <WifiOff className="w-3.5 h-3.5 text-amber-500" />}
               {backend === 'supabase' ? 'Nuvem' : 'Local'}
             </span>
-            <HeaderTimerButton />
+            <HeaderTimerButton onOpen={() => setPage('foco')} />
             <button onClick={() => setDark(!dark)}
               className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
               {dark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}

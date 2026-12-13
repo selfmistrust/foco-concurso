@@ -1,4 +1,4 @@
-import { AppData, Revisao, addDaysISO, todayISO, uid } from './types';
+import { AppData, Concurso, Revisao, addDaysISO, todayISO, uid } from './types';
 
 /**
  * Long-term spaced repetition cycles (in days).
@@ -7,16 +7,21 @@ import { AppData, Revisao, addDaysISO, todayISO, uid } from './types';
  */
 export const BASE_REVIEW_INTERVALS = [25, 50];
 
+/** The nearest upcoming exam, with the days remaining until it. */
+export function nextExam(data: AppData, from = todayISO()): { concurso: Concurso; dias: number } | null {
+  const upcoming = data.concursos
+    .filter((c): c is Concurso & { data_prova: string } => typeof c.data_prova === 'string' && c.data_prova >= from)
+    .sort((a, b) => a.data_prova.localeCompare(b.data_prova));
+  if (upcoming.length === 0) return null;
+  const concurso = upcoming[0];
+  const exam = new Date(`${concurso.data_prova}T12:00:00`);
+  const now = new Date(`${from}T12:00:00`);
+  return { concurso, dias: Math.max(0, Math.round((exam.getTime() - now.getTime()) / 86_400_000)) };
+}
+
 /** Days until the nearest upcoming exam, or null when no exam date is set. */
 export function daysUntilExam(data: AppData, from = todayISO()): number | null {
-  const dates = data.concursos
-    .map((c) => c.data_prova)
-    .filter((d): d is string => typeof d === 'string' && d >= from)
-    .sort();
-  if (dates.length === 0) return null;
-  const exam = new Date(`${dates[0]}T12:00:00`);
-  const now = new Date(`${from}T12:00:00`);
-  return Math.max(0, Math.round((exam.getTime() - now.getTime()) / 86_400_000));
+  return nextExam(data, from)?.dias ?? null;
 }
 
 /**
