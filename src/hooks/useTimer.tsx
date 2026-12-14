@@ -111,27 +111,111 @@ function playAlert() {
   }
 }
 
+const TIMER_STATE_KEY = 'fococoncurso:timer-state';
+const MAX_RESUME_MS = 12 * 60 * 60 * 1000;
+
+interface SavedTimer {
+  mode: TimerMode;
+  running: boolean;
+  base: number;
+  segmentStart: number | null;
+  phase: Phase;
+  isLongBreak: boolean;
+  disciplinaId: string;
+  topicoId: string;
+}
+
+function loadTimerState(): { elapsed: number; saved: SavedTimer } | null {
+  try {
+    const raw = localStorage.getItem(TIMER_STATE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Partial<SavedTimer> & { savedAt?: number };
+    if (s.mode !== 'livre' && s.mode !== 'pomodoro') return null;
+    const base = Math.max(0, Math.round(Number(s.base) || 0));
+    const savedAt = Number(s.savedAt) || 0;
+    const stale = Date.now() - savedAt > MAX_RESUME_MS;
+    const canResume = Boolean(s.running) && typeof s.segmentStart === 'number' && !stale;
+    const segmentStart = canResume ? (s.segmentStart as number) : null;
+    const elapsed = segmentStart === null ? base : base + Math.floor((Date.now() - segmentStart) / 1000);
+    return {
+      elapsed,
+      saved: {
+        mode: s.mode,
+        running: canResume,
+        base,
+        segmentStart,
+        phase: s.phase === 'break' ? 'break' : 'focus',
+        isLongBreak: Boolean(s.isLongBreak),
+        disciplinaId: typeof s.disciplinaId === 'string' ? s.disciplinaId : '',
+        topicoId: typeof s.topicoId === 'string' ? s.topicoId : '',
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function TimerProvider({ onSave, children }: {
   data: { disciplinas: { id: string; nome: string }[] };
   onSave: (s: SessaoEstudo) => void;
   children: ReactNode;
 }) {
-  const [mode, setModeRaw] = useState<TimerMode>('livre');
-  const [running, setRunning] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
-  const [phase, setPhase] = useState<Phase>('focus');
-  const [isLongBreak, setIsLongBreak] = useState(false);
-  const [disciplinaId, setDisciplinaIdRaw] = useState('');
-  const [topicoId, setTopicoId] = useState('');
+  const [restored] = useState(loadTimerState);
+  const [mode, setModeRaw] = useState<TimerMode>(restored?.saved.mode ?? 'livre');
+  const [running, setRunning] = useState(restored?.saved.running ?? false);
+  const [elapsed, setElapsed] = useState(restored?.elapsed ?? 0);
+  const [phase, setPhase] = useState<Phase>(restored?.saved.phase ?? 'focus');
+  const [isLongBreak, setIsLongBreak] = useState(restored?.saved.isLongBreak ?? false);
+  const [disciplinaId, setDisciplinaIdRaw] = useState(restored?.saved.disciplinaId ?? '');
+  const [topicoId, setTopicoId] = useState(restored?.saved.topicoId ?? '');
   const [minimized, setMinimized] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [pomodoro, setPomodoroState] = useState<PomodoroConfig>(loadPomodoro);
   const [cycles, setCycles] = useState(loadCycles);
   const cyclesToday = cycles.date === todayISO() ? cycles.count : 0;
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Wall-clock based timing: browsers throttle timers in background tabs, so we
+  // derive elapsed from timestamps and catch up when the tab becomes visible again.
+  const segmentStartRef = useRef<number | null>(restored?.saved.segmentStart ?? null);
+  const baseElapsedRef = useRef(restored?.saved.base ?? 0);
   // Latest values for the interval callback without re-creating the interval
-  const stateRef = useRef({ mode, running, elapsed, phase, disciplinaId, topicoId });
-  stateRef.current = { mode, running, elapsed, phase, disciplinaId, topicoId };
+  const stateRef = useRef({ mode, running, elapsed, phase, isLongBreak, disciplinaId, topicoId });
+  stateRef.current = { mode, running, elapsed, phase, isLongBreak, disciplinaId, topicoId };
+
+  const computeElapsed = useCallback(() => {
+    const started = segmentStartRef.current;
+    return started === null ? baseElapsedRef.current : baseElapsedRef.current + Math.floor((Date.now() - started) / 1000);
+  }, []);
+
+  // Persist the timer so it survives reloads (elapsed is rebuilt from timestamps).
+  const persistTimer = useCallback(() => {
+    try {
+      localStorage.setItem(TIMER_STATE_KEY, JSON.stringify({
+        mode: stateRef.current.mode,
+        running: stateRef.current.running,
+        base: baseElapsedRef.current,
+        segmentStart: segmentStartRef.current,
+        phase: stateRef.current.phase,
+        isLongBreak: stateRef.current.isLongBreak,
+        disciplinaId: stateRef.current.disciplinaId,
+        topicoId: stateRef.current.topicoId,
+        savedAt: Date.now(),
+      }));
+    } catch { /* storage unavailable */ }
+  }, []);
+
+  useEffect(() => {
+    persistTimer();
+  }, [mode, running, phase, isLongBreak, disciplinaId, topicoId, persistTimer]);
+
+  useEffect(() => {
+    const onHide = () => persistTimer();
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [persistTimer]);
 
   useEffect(() => {
     try {
@@ -146,17 +230,35 @@ export function TimerProvider({ onSave, children }: {
   }, [cycles]);
 
   useEffect(() => {
-    if (running) {
-      intervalRef.current = setInterval(() => {
-        setElapsed((e) => e + 1);
-      }, 1000);
-    } else if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-    }
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+    if (!running) return;
+    const id = setInterval(() => setElapsed(computeElapsed()), 1000);
+    return () => clearInterval(id);
+  }, [running, computeElapsed]);
+
+  // Recompute immediately when the tab comes back to the foreground.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && segmentStartRef.current !== null) {
+        setElapsed(computeElapsed());
+      }
     };
-  }, [running]);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [computeElapsed]);
+
+  const toggleRunning = useCallback(() => {
+    if (running) {
+      const current = computeElapsed();
+      baseElapsedRef.current = current;
+      segmentStartRef.current = null;
+      setElapsed(current);
+      setRunning(false);
+    } else {
+      baseElapsedRef.current = elapsed;
+      segmentStartRef.current = Date.now();
+      setRunning(true);
+    }
+  }, [running, elapsed, computeElapsed]);
 
   // Persist onSave in a ref to avoid re-triggering effects
   const onSaveRef = useRef(onSave);
@@ -191,7 +293,7 @@ export function TimerProvider({ onSave, children }: {
     if (mode !== 'pomodoro' || !running || elapsed < phaseLimit) return;
     if (pomodoro.sound) playAlert();
     if (phase === 'focus') {
-      saveSession(elapsed, 'pomodoro');
+      saveSession(Math.min(elapsed, phaseLimit), 'pomodoro');
       const next = cyclesToday + 1;
       setCycles({ date: todayISO(), count: next });
       setIsLongBreak(next % pomodoro.cyclesBeforeLongBreak === 0);
@@ -199,6 +301,9 @@ export function TimerProvider({ onSave, children }: {
     } else {
       setPhase('focus');
     }
+    // Restart the wall-clock segment for the next phase.
+    baseElapsedRef.current = 0;
+    segmentStartRef.current = Date.now();
     setElapsed(0);
   }, [elapsed, mode, running, phase, phaseLimit, saveSession, pomodoro.sound, pomodoro.cyclesBeforeLongBreak, cyclesToday]);
 
@@ -219,11 +324,13 @@ export function TimerProvider({ onSave, children }: {
     setMode: (m) => {
       setModeRaw(m);
       setElapsed(0);
+      baseElapsedRef.current = 0;
+      segmentStartRef.current = null;
       setPhase('focus');
       setIsLongBreak(false);
       setRunning(false);
     },
-    toggleRunning: () => setRunning((r) => !r),
+    toggleRunning,
     setDisciplinaId: (v) => {
       setDisciplinaIdRaw(v);
       setTopicoId('');
@@ -243,13 +350,17 @@ export function TimerProvider({ onSave, children }: {
     discard: () => {
       setRunning(false);
       setElapsed(0);
+      baseElapsedRef.current = 0;
+      segmentStartRef.current = null;
       setPhase('focus');
       setIsLongBreak(false);
     },
     saveSession: () => {
-      saveSession(stateRef.current.elapsed, stateRef.current.mode);
+      saveSession(computeElapsed(), stateRef.current.mode);
       setRunning(false);
       setElapsed(0);
+      baseElapsedRef.current = 0;
+      segmentStartRef.current = null;
       setPhase('focus');
       setIsLongBreak(false);
     },

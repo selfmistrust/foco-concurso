@@ -85,15 +85,21 @@ export async function saveAll(data: AppData): Promise<boolean> {
   try {
     const payload = stripIds(data);
     const keys = Object.keys(TABLES) as TableName[];
-    // Replace remote dataset with local state (delete-all + reinsert keeps it simple and consistent).
+    // Upsert first (a partial failure never wipes remote rows), then remove deleted ids.
     for (const k of keys) {
-      const { error } = await supabase.from(TABLES[k]).delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      if (error) throw error;
-    }
-    for (const k of keys) {
-      if (payload[k].length === 0) continue;
-      const { error } = await supabase.from(TABLES[k]).insert(payload[k]);
-      if (error) throw error;
+      const rows = payload[k];
+      if (rows.length > 0) {
+        const { error } = await supabase.from(TABLES[k]).upsert(rows, { onConflict: 'id' });
+        if (error) throw error;
+      }
+      const keep = new Set(rows.map((r) => String(r.id)));
+      const { data: existing, error: selectError } = await supabase.from(TABLES[k]).select('id');
+      if (selectError) throw selectError;
+      const toDelete = (existing ?? []).map((r) => String(r.id)).filter((id) => !keep.has(id));
+      if (toDelete.length > 0) {
+        const { error } = await supabase.from(TABLES[k]).delete().in('id', toDelete);
+        if (error) throw error;
+      }
     }
     return true;
   } catch (e) {
