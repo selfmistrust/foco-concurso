@@ -12,6 +12,9 @@ interface Props {
 
 // Saves the block currently being studied so the cycle position survives reloads.
 const CICLO_POS_KEY = 'fococoncurso:ciclo-atual';
+// Blocks already concluded in the current round (independent of their position,
+// so reordering a block never marks it as done).
+const CICLO_DONE_KEY = 'fococoncurso:ciclo-concluidos';
 
 function loadCicloPosition(blocos: { id: string }[]): number {
   try {
@@ -21,6 +24,19 @@ function loadCicloPosition(blocos: { id: string }[]): number {
     return index >= 0 ? index : 0;
   } catch {
     return 0;
+  }
+}
+
+function loadCompletedIds(blocos: { id: string }[]): string[] {
+  try {
+    const raw = localStorage.getItem(CICLO_DONE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid = new Set(blocos.map((b) => b.id));
+    return parsed.filter((id): id is string => typeof id === 'string' && valid.has(id));
+  } catch {
+    return [];
   }
 }
 
@@ -82,10 +98,14 @@ export function Ciclo({ data, update }: Props) {
   const [genStrategy, setGenStrategy] = useState<EstrategiaCiclo>('peso');
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [genOrder, setGenOrder] = useState<string[]>([]);
+  const [dragPreviewId, setDragPreviewId] = useState<string | null>(null);
+  const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
 
   const blocos = data.blocos.slice().sort((a, b) => a.ordem - b.ordem);
   // Index of the block currently being studied (cycle position)
   const [current, setCurrent] = useState(() => loadCicloPosition(blocos));
+  const [completedIds, setCompletedIds] = useState<string[]>(() => loadCompletedIds(blocos));
   const currentBloco = blocos[current] ?? null;
   const currentDisc = currentBloco ? data.disciplinas.find((d) => d.id === currentBloco.disciplina_id) : null;
 
@@ -96,6 +116,12 @@ export function Ciclo({ data, update }: Props) {
       else localStorage.removeItem(CICLO_POS_KEY);
     } catch { /* storage unavailable: position just won't persist */ }
   }, [currentId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CICLO_DONE_KEY, JSON.stringify(completedIds));
+    } catch { /* storage unavailable: round progress just won't persist */ }
+  }, [completedIds]);
 
   const totalHoras = blocos.reduce((a, b) => a + b.horas, 0);
 
@@ -120,20 +146,66 @@ export function Ciclo({ data, update }: Props) {
     .filter((e) => e.horas > 0);
   const genTotal = genPreview.reduce((a, e) => a + e.horas, 0);
   const genMax = Math.max(1, ...genPreview.map((e) => e.horas));
+  const genOrderMap = new Map(genOrder.map((id, i) => [id, i]));
+  const genPreviewOrdered = [...genPreview].sort((a, b) => {
+    const ai = genOrderMap.get(a.disciplina.id) ?? 1000 + a.disciplina.ordem;
+    const bi = genOrderMap.get(b.disciplina.id) ?? 1000 + b.disciplina.ordem;
+    return ai - bi;
+  });
+
+  function openGenerate() {
+    setGenOrder(sortedDiscs.map((d) => d.id));
+    setShowGenerate(true);
+  }
 
   function gerarCicloAutomatico() {
-    if (genPreview.length === 0) return;
+    if (genPreviewOrdered.length === 0) return;
     update((prev) => ({
       ...prev,
-      blocos: genPreview.map((e, i) => ({
+      blocos: genPreviewOrdered.map((e, i) => ({
         id: uid(),
         disciplina_id: e.disciplina.id,
         horas: e.horas,
         ordem: i,
       })),
     }));
+    setCompletedIds([]);
     setCurrent(0);
     setShowGenerate(false);
+  }
+
+  function handlePreviewDragStart(e: React.DragEvent, id: string) {
+    setDragPreviewId(id);
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', id); } catch { /* synthetic events may reject setData */ }
+    }
+  }
+
+  function handlePreviewDragOver(e: React.DragEvent, index: number) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > rect.top + rect.height / 2;
+    setDropPreviewIndex(after ? index + 1 : index);
+  }
+
+  function handlePreviewDrop(e: React.DragEvent) {
+    e.preventDefault();
+    if (dragPreviewId !== null && dropPreviewIndex !== null) {
+      const ids = genPreviewOrdered.map((x) => x.disciplina.id);
+      const from = ids.indexOf(dragPreviewId);
+      if (from >= 0) {
+        const [moved] = ids.splice(from, 1);
+        let to = dropPreviewIndex;
+        if (to > from) to -= 1;
+        to = Math.max(0, Math.min(ids.length, to));
+        ids.splice(to, 0, moved);
+        setGenOrder(ids);
+      }
+    }
+    setDragPreviewId(null);
+    setDropPreviewIndex(null);
   }
 
   function addBloco() {
@@ -148,14 +220,24 @@ export function Ciclo({ data, update }: Props) {
   function removeBloco(id: string) {
     const currentId = blocos[current]?.id ?? null;
     const remaining = blocos.filter((b) => b.id !== id);
+    const remainingDone = completedIds.filter((cid) => cid !== id);
     update((prev) => ({
       ...prev,
       blocos: prev.blocos.filter((b) => b.id !== id).map((b, i) => ({ ...b, ordem: i })),
     }));
     if (currentId && currentId !== id) {
+      setCompletedIds(remainingDone);
       setCurrent(Math.max(0, remaining.findIndex((b) => b.id === currentId)));
     } else {
-      setCurrent((c) => Math.min(c, Math.max(0, remaining.length - 1)));
+      const firstOpen = remaining.findIndex((b) => !remainingDone.includes(b.id));
+      if (firstOpen >= 0) {
+        setCompletedIds(remainingDone);
+        setCurrent(firstOpen);
+      } else {
+        // Round complete (or list empty): start fresh.
+        setCompletedIds([]);
+        setCurrent(0);
+      }
     }
   }
 
@@ -223,7 +305,17 @@ export function Ciclo({ data, update }: Props) {
       sessoes: [...prev.sessoes, sessao],
       revisoes: [...prev.revisoes, ...planSpacedReviews(prev, sessao.disciplina_id, null)],
     }));
-    setCurrent((c) => (c + 1) % Math.max(1, blocos.length));
+    const validIds = new Set(blocos.map((b) => b.id));
+    const doneSet = new Set([...completedIds.filter((cid) => validIds.has(cid)), currentBloco.id]);
+    const nextIndex = blocos.findIndex((b) => !doneSet.has(b.id));
+    if (nextIndex >= 0) {
+      setCompletedIds([...doneSet]);
+      setCurrent(nextIndex);
+    } else {
+      // Round complete: clear progress and restart from the first block.
+      setCompletedIds([]);
+      setCurrent(0);
+    }
   }
 
   return (
@@ -238,7 +330,7 @@ export function Ciclo({ data, update }: Props) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => setShowGenerate(true)} className="btn-secondary" disabled={data.disciplinas.length === 0}
+          <button onClick={openGenerate} className="btn-secondary" disabled={data.disciplinas.length === 0}
             title="Montar o ciclo automaticamente a partir das disciplinas">
             <Sparkles className="w-4 h-4" /> Gerar automaticamente
           </button>
@@ -288,7 +380,7 @@ export function Ciclo({ data, update }: Props) {
           {blocos.map((b, i) => {
             const d = data.disciplinas.find((x) => x.id === b.disciplina_id);
             const isCurrent = i === current;
-            const isPast = i < current;
+            const isPast = !isCurrent && completedIds.includes(b.id);
             return (
               <div key={b.id}
                 draggable
@@ -374,9 +466,22 @@ export function Ciclo({ data, update }: Props) {
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
                 Prévia — {genPreview.length} {genPreview.length === 1 ? 'bloco' : 'blocos'} · {genTotal}h
               </p>
-              <ul className="space-y-2">
-                {genPreview.map((e) => (
-                  <li key={e.disciplina.id} className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+              <ul className="space-y-2"
+                onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropPreviewIndex(null); }}>
+                {genPreviewOrdered.map((e, i) => (
+                  <li key={e.disciplina.id}
+                    draggable
+                    onDragStart={(ev) => handlePreviewDragStart(ev, e.disciplina.id)}
+                    onDragOver={(ev) => handlePreviewDragOver(ev, i)}
+                    onDrop={handlePreviewDrop}
+                    onDragEnd={() => { setDragPreviewId(null); setDropPreviewIndex(null); }}
+                    title="Arraste para reordenar"
+                    className={`flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 cursor-grab active:cursor-grabbing transition-all ${
+                      dragPreviewId === e.disciplina.id ? 'opacity-40' : ''
+                    } ${dropPreviewIndex === i ? 'border-t-2 border-t-indigo-500' : ''} ${
+                      dropPreviewIndex === i + 1 ? 'border-b-2 border-b-indigo-500' : ''
+                    }`}>
+                    <GripVertical className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" />
                     <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: e.disciplina.cor }} />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-slate-700 dark:text-slate-200 truncate">{e.disciplina.nome}</p>
@@ -394,7 +499,7 @@ export function Ciclo({ data, update }: Props) {
                 ))}
               </ul>
               <p className="text-xs text-slate-400 dark:text-slate-500">
-                Ao confirmar, os blocos atuais serão substituídos. Você pode reordenar depois arrastando os blocos.
+                Arraste os blocos da prévia para definir a ordem. Ao gerar, os blocos atuais serão substituídos.
               </p>
             </div>
           )}
