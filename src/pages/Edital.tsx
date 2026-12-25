@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
-  ChevronDown, ChevronRight, Layers, Pencil,
-  Plus, School, Trash2,
+  ChevronDown, ChevronRight, ClipboardPaste, Download, Layers, Pencil,
+  Plus, School, Trash2, Upload,
 } from 'lucide-react';
 import { AppData, Concurso, Disciplina, DISCIPLINA_COLORS, Topico, uid } from '@/lib/types';
 import { disciplinaProgress, overallEditalProgress } from '@/lib/stats';
+import { downloadText, editalToCSV, importEditalCSV } from '@/lib/csv';
 import { Modal, ProgressBar, EmptyState } from '@/components/ui';
 
 interface Props {
@@ -12,10 +13,33 @@ interface Props {
   update: (fn: (prev: AppData) => AppData) => void;
 }
 
+/** Splits pasted text into topic names: one per line, dropping bullets, numbering and duplicates. */
+function parseTopicList(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const name = raw
+      .replace(/^\s*(?:[-*•·]|\d+(?:\.\d+)*[.)]?)\s+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
 export function Edital({ data, update }: Props) {
   const [showNewDisc, setShowNewDisc] = useState(false);
   const [showNewConc, setShowNewConc] = useState(false);
   const [newTopicBy, setNewTopicBy] = useState<string | null>(null);
+  const [bulkFor, setBulkFor] = useState<string | null>(null);
+  const [bulkText, setBulkText] = useState('');
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState('');
+  const importFileRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState<string[]>(() => (data.disciplinas.length > 0 ? [data.disciplinas[0].id] : []));
 
   // Edição de concurso e tópico
@@ -30,6 +54,27 @@ export function Edital({ data, update }: Props) {
   const [topicName, setTopicName] = useState('');
 
   const edital = overallEditalProgress(data);
+  const bulkDisc = bulkFor ? data.disciplinas.find((d) => d.id === bulkFor) : null;
+  const bulkExisting = new Set(
+    data.topicos.filter((t) => t.disciplina_id === bulkFor).map((t) => t.nome.trim().toLowerCase()),
+  );
+  const bulkParsed = bulkText.trim() ? parseTopicList(bulkText) : [];
+  const bulkNew = bulkParsed.filter((n) => !bulkExisting.has(n.toLowerCase()));
+  const importPreview = useMemo(
+    () => (importText.trim() ? importEditalCSV(data, importText) : null),
+    [data, importText],
+  );
+
+  function exportCSV() {
+    downloadText(`fococoncurso-edital-${new Date().toISOString().slice(0, 10)}.csv`, editalToCSV(data));
+  }
+
+  function confirmImport() {
+    if (!importText.trim()) return;
+    update((prev) => importEditalCSV(prev, importText).data);
+    setImportText('');
+    setShowImport(false);
+  }
 
   function openEditConcurso(c: Concurso) {
     setEditConcId(c.id);
@@ -106,6 +151,23 @@ export function Edital({ data, update }: Props) {
     setNewTopicBy(null);
   }
 
+  function importTopicos(disciplinaId: string, names: string[]) {
+    if (names.length === 0) return;
+    update((prev) => ({
+      ...prev,
+      topicos: [
+        ...prev.topicos,
+        ...names.map((nome) => ({
+          id: uid(), disciplina_id: disciplinaId, nome,
+          teoria_lida: false, resumo_feito: false,
+          revisao1_feita: false, revisao2_feita: false, revisao3_feita: false,
+        })),
+      ],
+    }));
+    setBulkText('');
+    setBulkFor(null);
+  }
+
   function toggleTopico(topicoId: string, field: keyof Topico) {
     update((prev) => ({
       ...prev,
@@ -140,6 +202,52 @@ export function Edital({ data, update }: Props) {
     { field: 'revisao3_feita', label: 'R3' },
   ];
 
+  const importModal = (
+    <Modal open={showImport} onClose={() => setShowImport(false)} title="Importar disciplinas e tópicos (CSV)">
+      <div className="space-y-4">
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Formato esperado: <code className="text-xs">Disciplina;Tópico;Teoria;Resumo;R1;R2;R3</code>.
+          Disciplinas e tópicos existentes são reaproveitados, e as marcações Sim/Não atualizam os já cadastrados.
+        </p>
+        <input
+          ref={importFileRef}
+          type="file"
+          accept=".csv,text/csv,text/plain"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              const reader = new FileReader();
+              reader.onload = () => setImportText(String(reader.result ?? ''));
+              reader.readAsText(file, 'utf-8');
+            }
+            e.target.value = '';
+          }}
+        />
+        <button onClick={() => importFileRef.current?.click()} className="btn-secondary w-full">
+          <Upload className="w-4 h-4" /> Escolher arquivo CSV
+        </button>
+        <div>
+          <label className="label">…ou cole o CSV aqui</label>
+          <textarea
+            className="input min-h-[140px] font-mono text-xs"
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder={'Disciplina;Tópico;Teoria;Resumo;R1;R2;R3\nPortuguês;Crase;Sim;Não;Não;Não;Não'}
+          />
+        </div>
+        {importPreview && (
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            {importPreview.novasDisciplinas} disciplina(s) nova(s) · {importPreview.novosTopicos} tópico(s) novo(s) · {importPreview.topicosAtualizados} tópico(s) atualizado(s)
+          </p>
+        )}
+        <button onClick={confirmImport} className="btn-primary w-full" disabled={!importText.trim()}>
+          Importar
+        </button>
+      </div>
+    </Modal>
+  );
+
   if (data.concursos.length === 0 && data.disciplinas.length === 0) {
     return (
       <div className="space-y-6">
@@ -147,9 +255,10 @@ export function Edital({ data, update }: Props) {
         <div className="card p-8">
           <EmptyState icon={<School className="w-8 h-8" />} title="Nenhum concurso cadastrado"
             description="Cadastre um concurso e as disciplinas do edital para organizar seus estudos." />
-          <div className="flex justify-center gap-3 mt-4">
+          <div className="flex flex-wrap justify-center gap-3 mt-4">
             <button onClick={() => setShowNewConc(true)} className="btn-primary"><School className="w-4 h-4" /> Cadastrar Concurso</button>
             <button onClick={() => setShowNewDisc(true)} className="btn-secondary"><Plus className="w-4 h-4" /> Nova Disciplina</button>
+            <button onClick={() => setShowImport(true)} className="btn-secondary"><Upload className="w-4 h-4" /> Importar CSV</button>
           </div>
         </div>
         <Modal open={showNewConc} onClose={() => { setShowNewConc(false); setEditConcId(null); }} title="Novo concurso">
@@ -159,6 +268,7 @@ export function Edital({ data, update }: Props) {
         <Modal open={showNewDisc} onClose={() => setShowNewDisc(false)} title="Nova disciplina">
           <DisciplinaForm discNome={discNome} setDiscNome={setDiscNome} discPeso={discPeso} setDiscPeso={setDiscPeso} onSubmit={addDisciplina} />
         </Modal>
+        {importModal}
       </div>
     );
   }
@@ -173,7 +283,14 @@ export function Edital({ data, update }: Props) {
           </p>
           {edital.total > 0 && <ProgressBar pct={edital.pct} className="mt-2 max-w-sm" />}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={exportCSV} className="btn-secondary" disabled={data.disciplinas.length === 0}
+            title="Exportar disciplinas e tópicos em CSV">
+            <Download className="w-4 h-4" /> Exportar CSV
+          </button>
+          <button onClick={() => setShowImport(true)} className="btn-secondary" title="Importar disciplinas e tópicos de um CSV">
+            <Upload className="w-4 h-4" /> Importar CSV
+          </button>
           <button onClick={() => setShowNewConc(true)} className="btn-secondary"><School className="w-4 h-4" /> Concurso</button>
           <button onClick={() => setShowNewDisc(true)} className="btn-primary"><Plus className="w-4 h-4" /> Nova Disciplina</button>
         </div>
@@ -285,10 +402,16 @@ export function Edital({ data, update }: Props) {
                         </div>
                       </div>
                     ))}
-                    <div className="flex items-center justify-between pt-1">
-                      <button onClick={() => setNewTopicBy(d.id)} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
-                        <Plus className="w-4 h-4" /> Adicionar tópico
-                      </button>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-4">
+                        <button onClick={() => setNewTopicBy(d.id)} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
+                          <Plus className="w-4 h-4" /> Adicionar tópico
+                        </button>
+                        <button onClick={() => { setBulkFor(d.id); setBulkText(''); }}
+                          className="text-sm text-slate-500 dark:text-slate-400 hover:text-indigo-500 hover:underline flex items-center gap-1">
+                          <ClipboardPaste className="w-4 h-4" /> Colar lista
+                        </button>
+                      </div>
                       <button onClick={() => deleteDisciplina(d)} className="text-sm text-slate-400 hover:text-rose-500 flex items-center gap-1">
                         <Trash2 className="w-4 h-4" /> Excluir disciplina
                       </button>
@@ -333,6 +456,32 @@ export function Edital({ data, update }: Props) {
           </div>
         )}
       </Modal>
+
+      <Modal open={bulkFor !== null} onClose={() => setBulkFor(null)} title="Criar tópicos a partir de texto">
+        <div className="space-y-4">
+          <div>
+            <label className="label">
+              Tópicos de {bulkDisc?.nome ?? 'disciplina'} — um por linha
+            </label>
+            <textarea
+              className="input min-h-[180px] font-mono text-xs"
+              value={bulkText}
+              onChange={(e) => setBulkText(e.target.value)}
+              placeholder={"Cole aqui. Numeração e marcadores são removidos automaticamente.\n\nEx:\n1. Interpretação de texto\n2. Crase\n- Concordância verbal"}
+              autoFocus
+            />
+          </div>
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            {bulkParsed.length} {bulkParsed.length === 1 ? 'linha detectada' : 'linhas detectadas'} · {bulkNew.length} {bulkNew.length === 1 ? 'tópico novo' : 'tópicos novos'}
+            {bulkParsed.length > bulkNew.length && ` · ${bulkParsed.length - bulkNew.length} duplicado(s) ignorado(s)`}
+          </p>
+          <button onClick={() => bulkFor && importTopicos(bulkFor, bulkNew)} className="btn-primary w-full" disabled={bulkNew.length === 0}>
+            Adicionar {bulkNew.length} {bulkNew.length === 1 ? 'tópico' : 'tópicos'}
+          </button>
+        </div>
+      </Modal>
+
+      {importModal}
     </div>
   );
 }
