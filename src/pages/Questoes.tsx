@@ -375,7 +375,9 @@ export function Questoes({ data, update }: Props) {
       )}
 
       {/* Modals */}
-      <Modal open={showBat} onClose={() => { setShowBat(false); setEditBatId(null); }} title={editBatId ? 'Editar bateria de questões' : 'Nova bateria de questões'}>
+      <Modal open={showBat} onClose={() => { setShowBat(false); setEditBatId(null); }} title={editBatId ? 'Editar bateria de questões' : 'Nova bateria de questões'}
+        description="Matéria, banca, total e acertos — gera revisões de 25/50 dias"
+        tone="indigo" icon={<ClipboardList className="w-5 h-5" />}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -426,7 +428,9 @@ export function Questoes({ data, update }: Props) {
         </div>
       </Modal>
 
-      <Modal open={showSim} onClose={() => { setShowSim(false); setEditSimId(null); }} title={editSimId ? 'Editar simulado' : 'Novo simulado'}>
+      <Modal open={showSim} onClose={() => { setShowSim(false); setEditSimId(null); }} title={editSimId ? 'Editar simulado' : 'Novo simulado'}
+        description="Prova completa: total de questões, acertos e tempo gasto"
+        tone="violet" icon={<Award className="w-5 h-5" />}>
         <div className="space-y-4">
           <div>
             <label className="label">Nome do simulado *</label>

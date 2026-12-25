@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Cat, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { BookOpen, Cat, NotebookPen, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import { AppData, Erro, formatDateBR, todayISO, uid } from '@/lib/types';
 import { Modal, EmptyState, Select } from '@/components/ui';
 
@@ -193,7 +193,9 @@ export function CadernoErros({ data, update }: Props) {
         </div>
       )}
 
-      <Modal open={showAdd} onClose={() => { setShowAdd(false); resetForm(); }} title={editId ? 'Editar registro de erro' : 'Novo registro de erro'}>
+      <Modal open={showAdd} onClose={() => { setShowAdd(false); resetForm(); }} title={editId ? 'Editar registro de erro' : 'Novo registro de erro'}
+        description="Enunciado, motivo do erro e o pulo do gato para revisar antes da prova"
+        tone="rose" icon={<NotebookPen className="w-5 h-5" />}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>

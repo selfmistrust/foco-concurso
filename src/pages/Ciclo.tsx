@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, Clock, Plus, Repeat, Trash2, Zap } from 'lucide-react';
-import { AppData, uid } from '@/lib/types';
+import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, Clock, Plus, Repeat, Sparkles, Trash2, Zap } from 'lucide-react';
+import { AppData, Disciplina, uid } from '@/lib/types';
 import { planSpacedReviews } from '@/lib/reviews';
+import { disciplinaProgress } from '@/lib/stats';
 import { Modal, Select } from '@/components/ui';
 
 interface Props {
@@ -23,10 +24,62 @@ function loadCicloPosition(blocos: { id: string }[]): number {
   }
 }
 
+type EstrategiaCiclo = 'peso' | 'restantes' | 'igual';
+
+const ESTRATEGIAS: { value: EstrategiaCiclo; label: string }[] = [
+  { value: 'peso', label: 'Peso da disciplina' },
+  { value: 'restantes', label: 'Tópicos restantes' },
+  { value: 'igual', label: 'Igual para todas' },
+];
+
+/** Splits totalHours into 0.5h units proportionally to the weights (largest remainder). */
+function allocateHours(totalHours: number, entries: { id: string; weight: number }[]): Map<string, number> {
+  const result = new Map<string, number>();
+  const positives = entries.filter((e) => e.weight > 0);
+  if (positives.length === 0 || totalHours <= 0) return result;
+  const totalUnits = Math.max(1, Math.round(totalHours / 0.5));
+  const totalWeight = positives.reduce((a, e) => a + e.weight, 0);
+  const raw = positives.map((e) => ({ id: e.id, exact: (e.weight / totalWeight) * totalUnits }));
+  const units = new Map(raw.map((r) => [r.id, Math.floor(r.exact)]));
+  let assigned = [...units.values()].reduce((a, b) => a + b, 0);
+  const byRemainder = [...raw].sort(
+    (a, b) => b.exact - Math.floor(b.exact) - (a.exact - Math.floor(a.exact)),
+  );
+  let i = 0;
+  while (assigned < totalUnits && byRemainder.length > 0) {
+    const id = byRemainder[i % byRemainder.length].id;
+    units.set(id, (units.get(id) ?? 0) + 1);
+    assigned++;
+    i++;
+  }
+  // Guarantee at least 0.5h to every weighted discipline when there are enough units.
+  if (totalUnits >= positives.length) {
+    for (const p of positives) {
+      if ((units.get(p.id) ?? 0) === 0) {
+        let donor = positives[0];
+        for (const q of positives) {
+          if ((units.get(q.id) ?? 0) > (units.get(donor.id) ?? 0)) donor = q;
+        }
+        if ((units.get(donor.id) ?? 0) > 1) {
+          units.set(donor.id, (units.get(donor.id) ?? 0) - 1);
+          units.set(p.id, 1);
+        }
+      }
+    }
+  }
+  for (const [id, u] of units) {
+    if (u > 0) result.set(id, u * 0.5);
+  }
+  return result;
+}
+
 export function Ciclo({ data, update }: Props) {
   const [showAdd, setShowAdd] = useState(false);
   const [disciplinaId, setDisciplinaId] = useState('');
   const [horas, setHoras] = useState('1');
+  const [showGenerate, setShowGenerate] = useState(false);
+  const [genHours, setGenHours] = useState('10');
+  const [genStrategy, setGenStrategy] = useState<EstrategiaCiclo>('peso');
 
   const blocos = data.blocos.slice().sort((a, b) => a.ordem - b.ordem);
   // Index of the block currently being studied (cycle position)
@@ -43,6 +96,43 @@ export function Ciclo({ data, update }: Props) {
   }, [currentId]);
 
   const totalHoras = blocos.reduce((a, b) => a + b.horas, 0);
+
+  // ---- Auto-generation preview ----
+  const sortedDiscs = data.disciplinas.slice().sort((a, b) => a.ordem - b.ordem);
+  function weightFor(d: Disciplina): number {
+    if (genStrategy === 'igual') return 1;
+    if (genStrategy === 'restantes') {
+      const p = disciplinaProgress(data, d.id);
+      const restando = p.total - p.done;
+      return restando > 0 ? restando : 0;
+    }
+    return d.peso_horas || 0;
+  }
+  let genWeights = sortedDiscs.map((d) => ({ id: d.id, weight: weightFor(d) }));
+  if (genStrategy === 'restantes' && genWeights.every((w) => w.weight === 0)) {
+    genWeights = sortedDiscs.map((d) => ({ id: d.id, weight: d.peso_horas || 1 }));
+  }
+  const genAlloc = allocateHours(Number(genHours) || 0, genWeights);
+  const genPreview = sortedDiscs
+    .map((d) => ({ disciplina: d, horas: genAlloc.get(d.id) ?? 0 }))
+    .filter((e) => e.horas > 0);
+  const genTotal = genPreview.reduce((a, e) => a + e.horas, 0);
+  const genMax = Math.max(1, ...genPreview.map((e) => e.horas));
+
+  function gerarCicloAutomatico() {
+    if (genPreview.length === 0) return;
+    update((prev) => ({
+      ...prev,
+      blocos: genPreview.map((e, i) => ({
+        id: uid(),
+        disciplina_id: e.disciplina.id,
+        horas: e.horas,
+        ordem: i,
+      })),
+    }));
+    setCurrent(0);
+    setShowGenerate(false);
+  }
 
   function addBloco() {
     if (!disciplinaId) return;
@@ -113,9 +203,15 @@ export function Ciclo({ data, update }: Props) {
               : 'Monte uma fila flexível de matérias com pesos em horas.'}
           </p>
         </div>
-        <button onClick={() => setShowAdd(true)} className="btn-primary" disabled={data.disciplinas.length === 0}>
-          <Plus className="w-4 h-4" /> Adicionar bloco
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setShowGenerate(true)} className="btn-secondary" disabled={data.disciplinas.length === 0}
+            title="Montar o ciclo automaticamente a partir das disciplinas">
+            <Sparkles className="w-4 h-4" /> Gerar automaticamente
+          </button>
+          <button onClick={() => setShowAdd(true)} className="btn-primary" disabled={data.disciplinas.length === 0}>
+            <Plus className="w-4 h-4" /> Adicionar bloco
+          </button>
+        </div>
       </div>
 
       {/* Bloco atual */}
@@ -148,7 +244,8 @@ export function Ciclo({ data, update }: Props) {
           <Repeat className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
           <p className="font-medium text-slate-600 dark:text-slate-300">Ciclo vazio</p>
           <p className="text-sm text-slate-400 dark:text-slate-500 mt-1">
-            Adicione blocos de matérias (ex: Português 2h, Específicas 3h) para montar sua rotina.
+            Adicione blocos de matérias (ex: Português 2h, Específicas 3h) para montar sua rotina — ou use
+            "Gerar automaticamente" para montar a partir do peso das disciplinas.
           </p>
         </div>
       ) : (
@@ -195,7 +292,9 @@ export function Ciclo({ data, update }: Props) {
         </div>
       )}
 
-      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Adicionar bloco ao ciclo">
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Adicionar bloco ao ciclo"
+        description="Escolha a disciplina e as horas deste bloco"
+        tone="emerald" icon={<Repeat className="w-5 h-5" />}>
         <div className="space-y-4">
           <div>
             <label className="label">Disciplina *</label>
@@ -209,6 +308,64 @@ export function Ciclo({ data, update }: Props) {
             <input type="number" step="0.5" min="0.5" className="input" value={horas} onChange={(e) => setHoras(e.target.value)} />
           </div>
           <button onClick={addBloco} className="btn-primary w-full" disabled={!disciplinaId}>Adicionar</button>
+        </div>
+      </Modal>
+
+      <Modal open={showGenerate} onClose={() => setShowGenerate(false)} title="Gerar ciclo automaticamente" tone="violet"
+        description="Distribui as horas da rodada entre as disciplinas e substitui o ciclo atual"
+        icon={<Sparkles className="w-5 h-5" />}>
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Horas por rodada</label>
+              <input type="number" step="0.5" min="0.5" className="input" value={genHours}
+                onChange={(e) => setGenHours(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Estratégia</label>
+              <Select value={genStrategy} onChange={(e) => setGenStrategy(e.target.value as EstrategiaCiclo)}>
+                {ESTRATEGIAS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </Select>
+            </div>
+          </div>
+
+          {genPreview.length === 0 ? (
+            <p className="text-sm text-slate-400 dark:text-slate-500">
+              Nenhuma disciplina para incluir. Cadastre disciplinas no Edital primeiro.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                Prévia — {genPreview.length} {genPreview.length === 1 ? 'bloco' : 'blocos'} · {genTotal}h
+              </p>
+              <ul className="space-y-2">
+                {genPreview.map((e) => (
+                  <li key={e.disciplina.id} className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                    <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: e.disciplina.cor }} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-slate-700 dark:text-slate-200 truncate">{e.disciplina.nome}</p>
+                      <div className="h-1.5 mt-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{ width: `${(e.horas / genMax) * 100}%`, backgroundColor: e.disciplina.cor }}
+                        />
+                      </div>
+                    </div>
+                    <span className="badge bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 shrink-0">
+                      {e.horas}h
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                Ao confirmar, os blocos atuais serão substituídos. Você pode reordenar depois com as setas.
+              </p>
+            </div>
+          )}
+
+          <button onClick={gerarCicloAutomatico} className="btn-primary w-full" disabled={genPreview.length === 0}>
+            <Sparkles className="w-4 h-4" /> Gerar ciclo ({genTotal}h)
+          </button>
         </div>
       </Modal>
     </div>

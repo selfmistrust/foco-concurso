@@ -119,7 +119,9 @@ export function Revisoes({ data, update }: Props) {
         </div>
       </div>
 
-      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Nova revisão manual">
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Nova revisão manual"
+        description="Agende uma revisão avulsa para qualquer data"
+        tone="amber" icon={<Clock className="w-5 h-5" />}>
         <div className="space-y-4">
           <div>
             <label className="label">Descrição *</label>

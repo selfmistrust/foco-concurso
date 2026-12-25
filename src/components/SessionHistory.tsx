@@ -161,7 +161,9 @@ export function SessionHistory({ data, update }: Props) {
         </>
       )}
 
-      <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editId ? 'Editar sessão de estudo' : 'Nova sessão manual'}>
+      <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editId ? 'Editar sessão de estudo' : 'Nova sessão manual'}
+        description="Matéria, duração e data — com agendamento opcional de revisões"
+        tone="sky" icon={<History className="w-5 h-5" />}>
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

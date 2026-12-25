@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  ChevronDown, ChevronRight, ClipboardPaste, Download, Layers, Pencil,
+  Check, ChevronDown, ChevronRight, ClipboardPaste, Download, Layers, Pencil,
   Plus, School, Trash2, Upload,
 } from 'lucide-react';
 import { AppData, Concurso, Disciplina, DISCIPLINA_COLORS, Topico, uid } from '@/lib/types';
 import { disciplinaProgress, overallEditalProgress } from '@/lib/stats';
 import { downloadText, editalToCSV, importEditalCSV } from '@/lib/csv';
-import { Modal, ProgressBar, EmptyState } from '@/components/ui';
+import { Modal, ProgressBar, EmptyState, Select } from '@/components/ui';
 
 interface Props {
   data: AppData;
@@ -42,8 +42,9 @@ export function Edital({ data, update }: Props) {
   const importFileRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState<string[]>(() => (data.disciplinas.length > 0 ? [data.disciplinas[0].id] : []));
 
-  // Edição de concurso e tópico
+  // Edição de concurso, disciplina e tópico
   const [editConcId, setEditConcId] = useState<string | null>(null);
+  const [editDiscId, setEditDiscId] = useState<string | null>(null);
   const [editTopico, setEditTopico] = useState<Topico | null>(null);
 
   const [concNome, setConcNome] = useState('');
@@ -51,6 +52,8 @@ export function Edital({ data, update }: Props) {
   const [concData, setConcData] = useState('');
   const [discNome, setDiscNome] = useState('');
   const [discPeso, setDiscPeso] = useState('1');
+  const [discCor, setDiscCor] = useState(DISCIPLINA_COLORS[0]);
+  const [discConcursoId, setDiscConcursoId] = useState('');
   const [topicName, setTopicName] = useState('');
 
   const edital = overallEditalProgress(data);
@@ -118,23 +121,59 @@ export function Edital({ data, update }: Props) {
     setConcNome(''); setConcOrgao(''); setConcData(''); setShowNewConc(false);
   }
 
-  function addDisciplina() {
+  function openNewDisciplina() {
+    setEditDiscId(null);
+    setDiscNome('');
+    setDiscPeso('1');
+    setDiscCor(DISCIPLINA_COLORS[data.disciplinas.length % DISCIPLINA_COLORS.length]);
+    setDiscConcursoId(data.concursos[0]?.id ?? '');
+    setShowNewDisc(true);
+  }
+
+  function openEditDisciplina(d: Disciplina) {
+    setEditDiscId(d.id);
+    setDiscNome(d.nome);
+    setDiscPeso(String(d.peso_horas));
+    setDiscCor(d.cor);
+    setDiscConcursoId(d.concurso_id ?? '');
+    setShowNewDisc(true);
+  }
+
+  function closeDisciplina() {
+    setShowNewDisc(false);
+    setEditDiscId(null);
+  }
+
+  function saveDisciplina() {
     if (!discNome.trim()) return;
-    update((prev) => ({
-      ...prev,
-      disciplinas: [
-        ...prev.disciplinas,
-        {
-          id: uid(),
-          concurso_id: prev.concursos[0]?.id ?? null,
-          nome: discNome.trim(),
-          cor: DISCIPLINA_COLORS[prev.disciplinas.length % DISCIPLINA_COLORS.length],
-          peso_horas: Number(discPeso) || 1,
-          ordem: prev.disciplinas.length,
-        },
-      ],
-    }));
-    setDiscNome(''); setDiscPeso('1'); setShowNewDisc(false);
+    const nome = discNome.trim();
+    const peso = Math.max(0.5, Number(discPeso) || 1);
+    if (editDiscId) {
+      update((prev) => ({
+        ...prev,
+        disciplinas: prev.disciplinas.map((d) =>
+          d.id === editDiscId
+            ? { ...d, nome, peso_horas: peso, cor: discCor, concurso_id: discConcursoId || null }
+            : d,
+        ),
+      }));
+    } else {
+      update((prev) => ({
+        ...prev,
+        disciplinas: [
+          ...prev.disciplinas,
+          {
+            id: uid(),
+            concurso_id: discConcursoId || prev.concursos[0]?.id || null,
+            nome,
+            cor: discCor,
+            peso_horas: peso,
+            ordem: prev.disciplinas.length,
+          },
+        ],
+      }));
+    }
+    setDiscNome(''); setDiscPeso('1'); setEditDiscId(null); setShowNewDisc(false);
   }
 
   function addTopico(disciplinaId: string) {
@@ -194,20 +233,13 @@ export function Edital({ data, update }: Props) {
     update((prev) => ({ ...prev, topicos: prev.topicos.filter((x) => x.id !== t.id) }));
   }
 
-  const checkItems: { field: keyof Topico; label: string }[] = [
-    { field: 'teoria_lida', label: 'Teoria' },
-    { field: 'resumo_feito', label: 'Resumo' },
-    { field: 'revisao1_feita', label: 'R1' },
-    { field: 'revisao2_feita', label: 'R2' },
-    { field: 'revisao3_feita', label: 'R3' },
-  ];
-
   const importModal = (
-    <Modal open={showImport} onClose={() => setShowImport(false)} title="Importar disciplinas e tópicos (CSV)">
+    <Modal open={showImport} onClose={() => setShowImport(false)} title="Importar disciplinas e tópicos (CSV)" wide tone="emerald"
+      description="Disciplinas existentes são reaproveitadas; marcações Sim/Não atualizam os tópicos já cadastrados"
+      icon={<Upload className="w-5 h-5" />}>
       <div className="space-y-4">
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Formato esperado: <code className="text-xs">Disciplina;Tópico;Teoria;Resumo;R1;R2;R3</code>.
-          Disciplinas e tópicos existentes são reaproveitados, e as marcações Sim/Não atualizam os já cadastrados.
         </p>
         <input
           ref={importFileRef}
@@ -257,16 +289,23 @@ export function Edital({ data, update }: Props) {
             description="Cadastre um concurso e as disciplinas do edital para organizar seus estudos." />
           <div className="flex flex-wrap justify-center gap-3 mt-4">
             <button onClick={() => setShowNewConc(true)} className="btn-primary"><School className="w-4 h-4" /> Cadastrar Concurso</button>
-            <button onClick={() => setShowNewDisc(true)} className="btn-secondary"><Plus className="w-4 h-4" /> Nova Disciplina</button>
+            <button onClick={openNewDisciplina} className="btn-secondary"><Plus className="w-4 h-4" /> Nova Disciplina</button>
             <button onClick={() => setShowImport(true)} className="btn-secondary"><Upload className="w-4 h-4" /> Importar CSV</button>
           </div>
         </div>
-        <Modal open={showNewConc} onClose={() => { setShowNewConc(false); setEditConcId(null); }} title="Novo concurso">
+        <Modal open={showNewConc} onClose={() => { setShowNewConc(false); setEditConcId(null); }} title="Novo concurso"
+          description="Nome, órgão e a data da prova"
+          tone="indigo" icon={<School className="w-5 h-5" />}>
           <ConcursoForm concNome={concNome} setConcNome={setConcNome} concOrgao={concOrgao} setConcOrgao={setConcOrgao}
             concData={concData} setConcData={setConcData} onSubmit={addConcurso} />
         </Modal>
-        <Modal open={showNewDisc} onClose={() => setShowNewDisc(false)} title="Nova disciplina">
-          <DisciplinaForm discNome={discNome} setDiscNome={setDiscNome} discPeso={discPeso} setDiscPeso={setDiscPeso} onSubmit={addDisciplina} />
+        <Modal open={showNewDisc} onClose={closeDisciplina} title={editDiscId ? 'Editar disciplina' : 'Nova disciplina'}
+          description="Nome, peso no ciclo (horas), cor e concurso vinculado"
+          icon={<Layers className="w-5 h-5" />}>
+          <DisciplinaForm discNome={discNome} setDiscNome={setDiscNome} discPeso={discPeso} setDiscPeso={setDiscPeso}
+            discCor={discCor} setDiscCor={setDiscCor} discConcursoId={discConcursoId} setDiscConcursoId={setDiscConcursoId}
+            concursos={data.concursos} onSubmit={saveDisciplina}
+            submitLabel={editDiscId ? 'Salvar alterações' : 'Salvar disciplina'} />
         </Modal>
         {importModal}
       </div>
@@ -292,7 +331,7 @@ export function Edital({ data, update }: Props) {
             <Upload className="w-4 h-4" /> Importar CSV
           </button>
           <button onClick={() => setShowNewConc(true)} className="btn-secondary"><School className="w-4 h-4" /> Concurso</button>
-          <button onClick={() => setShowNewDisc(true)} className="btn-primary"><Plus className="w-4 h-4" /> Nova Disciplina</button>
+          <button onClick={openNewDisciplina} className="btn-primary"><Plus className="w-4 h-4" /> Nova Disciplina</button>
         </div>
       </div>
 
@@ -343,9 +382,9 @@ export function Edital({ data, update }: Props) {
             const isOpen = expanded.includes(d.id);
             return (
               <div key={d.id} className="card overflow-hidden">
-                <button
+                <div
                   onClick={() => setExpanded((prev) => (isOpen ? prev.filter((x) => x !== d.id) : [...prev, d.id]))}
-                  className="w-full flex items-center gap-3 p-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors text-left"
+                  className="w-full flex items-center gap-3 p-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors text-left cursor-pointer"
                 >
                   {isOpen ? <ChevronDown className="w-5 h-5 text-slate-400 shrink-0" /> : <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />}
                   <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: d.cor }} />
@@ -357,7 +396,14 @@ export function Edital({ data, update }: Props) {
                     <ProgressBar pct={prog.pct} color={d.cor} className="mt-2" />
                     <p className="text-xs text-slate-400 mt-1">{prog.done}/{prog.total} tópicos · peso no ciclo: {d.peso_horas}h</p>
                   </div>
-                </button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); openEditDisciplina(d); }}
+                    className="p-2 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors shrink-0"
+                    title="Editar disciplina (nome, horas, cor)"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                </div>
 
                 {isOpen && (
                   <div className="border-t border-slate-200 dark:border-slate-800 p-4 space-y-2">
@@ -368,23 +414,29 @@ export function Edital({ data, update }: Props) {
                       <div key={t.id} className="group flex flex-col md:flex-row md:items-center gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
                         <p className="flex-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t.nome}</p>
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {checkItems.map((ci) => {
-                            const active = t[ci.field] as boolean;
-                            return (
-                              <button
-                                key={ci.field}
-                                onClick={() => toggleTopico(t.id, ci.field)}
-                                title={ci.label}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                                  active
-                                    ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-slate-200/70 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400 hover:bg-slate-300 dark:hover:bg-slate-600'
-                                }`}
-                              >
-                                {ci.label}
-                              </button>
-                            );
-                          })}
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={t.teoria_lida}
+                            aria-label={`Teoria: ${t.teoria_lida ? 'concluído' : 'pendente'}`}
+                            onClick={() => toggleTopico(t.id, 'teoria_lida')}
+                            title={`Teoria — ${t.teoria_lida ? 'concluído' : 'pendente'}`}
+                            className={`p-1.5 rounded-lg transition-all active:scale-90 ${
+                              t.teoria_lida
+                                ? 'bg-emerald-100 dark:bg-emerald-900/50'
+                                : 'hover:bg-slate-200/80 dark:hover:bg-slate-700/70'
+                            }`}
+                          >
+                            <span
+                              className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${
+                                t.teoria_lida
+                                  ? 'bg-emerald-500 border-emerald-500 text-white'
+                                  : 'border-slate-300 dark:border-slate-600 bg-white/70 dark:bg-slate-800 text-transparent'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" strokeWidth={3.5} />
+                            </span>
+                          </button>
                           <button
                             onClick={() => setEditTopico({ ...t })}
                             className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 transition-colors opacity-0 group-hover:opacity-100"
@@ -412,9 +464,14 @@ export function Edital({ data, update }: Props) {
                           <ClipboardPaste className="w-4 h-4" /> Colar lista
                         </button>
                       </div>
-                      <button onClick={() => deleteDisciplina(d)} className="text-sm text-slate-400 hover:text-rose-500 flex items-center gap-1">
-                        <Trash2 className="w-4 h-4" /> Excluir disciplina
-                      </button>
+                      <div className="flex items-center gap-4">
+                        <button onClick={() => openEditDisciplina(d)} className="text-sm text-slate-400 hover:text-indigo-500 flex items-center gap-1">
+                          <Pencil className="w-4 h-4" /> Editar disciplina
+                        </button>
+                        <button onClick={() => deleteDisciplina(d)} className="text-sm text-slate-400 hover:text-rose-500 flex items-center gap-1">
+                          <Trash2 className="w-4 h-4" /> Excluir disciplina
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -423,15 +480,24 @@ export function Edital({ data, update }: Props) {
           })}
       </div>
 
-      <Modal open={showNewConc} onClose={() => { setShowNewConc(false); setEditConcId(null); }} title={editConcId ? 'Editar concurso' : 'Novo concurso'}>
+      <Modal open={showNewConc} onClose={() => { setShowNewConc(false); setEditConcId(null); }} title={editConcId ? 'Editar concurso' : 'Novo concurso'}
+        description="Nome, órgão e a data da prova"
+        tone="indigo" icon={<School className="w-5 h-5" />}>
         <ConcursoForm concNome={concNome} setConcNome={setConcNome} concOrgao={concOrgao} setConcOrgao={setConcOrgao}
           concData={concData} setConcData={setConcData} onSubmit={editConcId ? saveConcurso : addConcurso}
           submitLabel={editConcId ? 'Salvar alterações' : 'Salvar concurso'} />
       </Modal>
-      <Modal open={showNewDisc} onClose={() => setShowNewDisc(false)} title="Nova disciplina">
-        <DisciplinaForm discNome={discNome} setDiscNome={setDiscNome} discPeso={discPeso} setDiscPeso={setDiscPeso} onSubmit={addDisciplina} />
+      <Modal open={showNewDisc} onClose={closeDisciplina} title={editDiscId ? 'Editar disciplina' : 'Nova disciplina'}
+        description="Nome, peso no ciclo (horas), cor e concurso vinculado"
+        icon={<Layers className="w-5 h-5" />}>
+        <DisciplinaForm discNome={discNome} setDiscNome={setDiscNome} discPeso={discPeso} setDiscPeso={setDiscPeso}
+          discCor={discCor} setDiscCor={setDiscCor} discConcursoId={discConcursoId} setDiscConcursoId={setDiscConcursoId}
+          concursos={data.concursos} onSubmit={saveDisciplina}
+          submitLabel={editDiscId ? 'Salvar alterações' : 'Salvar disciplina'} />
       </Modal>
-      <Modal open={newTopicBy !== null} onClose={() => setNewTopicBy(null)} title="Novo tópico">
+      <Modal open={newTopicBy !== null} onClose={() => setNewTopicBy(null)} title="Novo tópico"
+        description="Um tópico por vez — para vários de uma vez, use Colar lista"
+        tone="sky" icon={<Plus className="w-5 h-5" />}>
         <div className="space-y-4">
           <div>
             <label className="label">Nome do tópico</label>
@@ -443,7 +509,9 @@ export function Edital({ data, update }: Props) {
         </div>
       </Modal>
 
-      <Modal open={editTopico !== null} onClose={() => setEditTopico(null)} title="Editar tópico">
+      <Modal open={editTopico !== null} onClose={() => setEditTopico(null)} title="Editar tópico"
+        description="Renomear o tópico"
+        tone="sky" icon={<Pencil className="w-5 h-5" />}>
         {editTopico && (
           <div className="space-y-4">
             <div>
@@ -457,7 +525,9 @@ export function Edital({ data, update }: Props) {
         )}
       </Modal>
 
-      <Modal open={bulkFor !== null} onClose={() => setBulkFor(null)} title="Criar tópicos a partir de texto">
+      <Modal open={bulkFor !== null} onClose={() => setBulkFor(null)} title="Criar tópicos a partir de texto" tone="sky"
+        description="Numeração e marcadores são removidos automaticamente; duplicados são ignorados"
+        icon={<ClipboardPaste className="w-5 h-5" />}>
         <div className="space-y-4">
           <div>
             <label className="label">
@@ -517,7 +587,11 @@ function ConcursoForm(props: {
 function DisciplinaForm(props: {
   discNome: string; setDiscNome: (v: string) => void;
   discPeso: string; setDiscPeso: (v: string) => void;
+  discCor: string; setDiscCor: (v: string) => void;
+  discConcursoId: string; setDiscConcursoId: (v: string) => void;
+  concursos: Concurso[];
   onSubmit: () => void;
+  submitLabel?: string;
 }) {
   return (
     <div className="space-y-4">
@@ -526,12 +600,57 @@ function DisciplinaForm(props: {
         <input className="input" value={props.discNome} onChange={(e) => props.setDiscNome(e.target.value)}
           placeholder="Ex: Português" autoFocus />
       </div>
-      <div>
-        <label className="label">Peso no ciclo (horas)</label>
-        <input type="number" step="0.5" min="0.5" className="input" value={props.discPeso}
-          onChange={(e) => props.setDiscPeso(e.target.value)} />
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="label">Peso no ciclo (horas)</label>
+          <input type="number" step="0.5" min="0.5" className="input" value={props.discPeso}
+            onChange={(e) => props.setDiscPeso(e.target.value)} />
+        </div>
+        <div>
+          <label className="label">Concurso</label>
+          <Select value={props.discConcursoId} onChange={(e) => props.setDiscConcursoId(e.target.value)}>
+            <option value="">Nenhum concurso</option>
+            {props.concursos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </Select>
+        </div>
       </div>
-      <button onClick={props.onSubmit} className="btn-primary w-full">Salvar disciplina</button>
+      <div>
+        <label className="label">Cor da disciplina</label>
+        <div className="flex flex-wrap items-center gap-2">
+          {DISCIPLINA_COLORS.map((cor) => (
+            <button
+              key={cor}
+              type="button"
+              onClick={() => props.setDiscCor(cor)}
+              title={cor}
+              aria-label={`Cor ${cor}`}
+              className={`w-8 h-8 rounded-full transition-transform hover:scale-110 ${
+                props.discCor.toLowerCase() === cor.toLowerCase()
+                  ? 'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-slate-900'
+                  : ''
+              }`}
+              style={{ backgroundColor: cor }}
+            />
+          ))}
+          <label
+            className="relative w-8 h-8 rounded-full border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center cursor-pointer text-slate-400 hover:text-indigo-500 transition-colors"
+            title="Cor personalizada"
+          >
+            <Plus className="w-4 h-4" />
+            <input
+              type="color"
+              value={props.discCor}
+              onChange={(e) => props.setDiscCor(e.target.value)}
+              className="absolute inset-0 opacity-0 cursor-pointer"
+              aria-label="Escolher cor personalizada"
+            />
+          </label>
+          <span className="text-xs text-slate-400 font-mono uppercase">{props.discCor}</span>
+        </div>
+      </div>
+      <button onClick={props.onSubmit} className="btn-primary w-full" disabled={!props.discNome.trim()}>
+        {props.submitLabel ?? 'Salvar disciplina'}
+      </button>
     </div>
   );
 }
