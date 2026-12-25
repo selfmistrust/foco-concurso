@@ -46,7 +46,8 @@ export function Edital({ data, update }: Props) {
   const [editConcId, setEditConcId] = useState<string | null>(null);
   const [editDiscId, setEditDiscId] = useState<string | null>(null);
   const [editTopico, setEditTopico] = useState<Topico | null>(null);
-  const [expandedTopicoId, setExpandedTopicoId] = useState<string | null>(null);
+  const [notesTopicId, setNotesTopicId] = useState<string | null>(null);
+  const [notesEditing, setNotesEditing] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
   const [pendingDelete, setPendingDelete] = useState<{ kind: 'disciplina' | 'topico' | 'concurso'; item: Disciplina | Topico | Concurso } | null>(null);
 
@@ -112,21 +113,25 @@ export function Edital({ data, update }: Props) {
     setEditTopico(null);
   }
 
-  function toggleExpandTopico(t: Topico) {
-    if (expandedTopicoId === t.id) {
-      setExpandedTopicoId(null);
-    } else {
-      setExpandedTopicoId(t.id);
-      setNotesDraft(t.anotacoes ?? '');
-    }
+  function openNotes(t: Topico) {
+    setNotesTopicId(t.id);
+    setNotesDraft(t.anotacoes ?? '');
+    // Topics without notes open straight in edit mode; topics with notes open in read mode.
+    setNotesEditing(!(t.anotacoes ?? '').trim());
   }
 
-  function saveNotes(topicoId: string) {
+  function closeNotes() {
+    setNotesTopicId(null);
+    setNotesEditing(false);
+  }
+
+  function saveNotes() {
+    if (!notesTopicId) return;
     update((prev) => ({
       ...prev,
-      topicos: prev.topicos.map((t) => (t.id === topicoId ? { ...t, anotacoes: notesDraft } : t)),
+      topicos: prev.topicos.map((t) => (t.id === notesTopicId ? { ...t, anotacoes: notesDraft } : t)),
     }));
-    setExpandedTopicoId(null);
+    setNotesEditing(false);
   }
 
   function addConcurso() {
@@ -277,6 +282,10 @@ export function Edital({ data, update }: Props) {
       : pendingDelete.kind === 'topico'
         ? `Excluir o tópico "${(pendingDelete.item as Topico).nome}"?`
         : `Excluir o concurso "${(pendingDelete.item as Concurso).nome}"?`;
+
+  const notesTopic = notesTopicId ? data.topicos.find((t) => t.id === notesTopicId) ?? null : null;
+  const notesDisciplina = notesTopic ? data.disciplinas.find((d) => d.id === notesTopic.disciplina_id) : undefined;
+  const savedNotes = notesTopic?.anotacoes ?? '';
 
   const importModal = (
     <Modal open={showImport} onClose={() => setShowImport(false)} title="Importar disciplinas e tópicos (CSV)" wide tone="emerald"
@@ -456,18 +465,16 @@ export function Edital({ data, update }: Props) {
                       <p className="text-sm text-slate-400 dark:text-slate-500 py-2">Nenhum tópico cadastrado nesta disciplina.</p>
                     )}
                     {tops.map((t) => {
-                      const isExpanded = expandedTopicoId === t.id;
                       const hasNotes = (t.anotacoes ?? '').trim().length > 0;
                       return (
                         <div key={t.id} className="group rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3">
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => toggleExpandTopico(t)}
-                              title={isExpanded ? 'Fechar anotações' : 'Abrir e fazer anotações'}
+                              onClick={() => openNotes(t)}
+                              title="Abrir anotações"
                               className="flex-1 min-w-0 flex items-center gap-1.5 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                             >
-                              {isExpanded ? <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
                               <span className="truncate">{t.nome}</span>
                               {hasNotes && <NotebookPen className="w-4 h-4 text-amber-500 shrink-0" />}
                             </button>
@@ -510,23 +517,6 @@ export function Edital({ data, update }: Props) {
                             <Trash2 className="w-4 h-4" />
                           </button>
                           </div>
-                          {isExpanded && (
-                            <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700/60 space-y-2">
-                              <label className="label" htmlFor={`notes-${t.id}`}>Suas anotações</label>
-                              <textarea
-                                id={`notes-${t.id}`}
-                                className="input min-h-[110px]"
-                                value={notesDraft}
-                                onChange={(e) => setNotesDraft(e.target.value)}
-                                placeholder="Escreva aqui resumos, regras, pegadinhas e o que mais ajudar na revisão..."
-                                autoFocus
-                              />
-                              <div className="flex justify-end gap-2">
-                                <button type="button" onClick={() => setExpandedTopicoId(null)} className="btn-secondary text-xs">Fechar</button>
-                                <button type="button" onClick={() => saveNotes(t.id)} className="btn-primary text-xs">Salvar anotação</button>
-                              </div>
-                            </div>
-                          )}
                           </div>
                         </div>
                       );
@@ -626,6 +616,47 @@ export function Edital({ data, update }: Props) {
             Adicionar {bulkNew.length} {bulkNew.length === 1 ? 'tópico' : 'tópicos'}
           </button>
         </div>
+      </Modal>
+
+      <Modal
+        open={notesTopicId !== null}
+        onClose={closeNotes}
+        title={notesTopic?.nome ?? 'Anotações'}
+        description={notesDisciplina ? `Anotações · ${notesDisciplina.nome}` : 'Anotações do tópico'}
+        tone="amber"
+        icon={<NotebookPen className="w-5 h-5" />}
+      >
+        {notesEditing ? (
+          <div className="space-y-4">
+            <textarea
+              className="input min-h-[180px]"
+              value={notesDraft}
+              onChange={(e) => setNotesDraft(e.target.value)}
+              placeholder="Escreva aqui resumos, regras, pegadinhas e o que mais ajudar na revisão..."
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { setNotesDraft(savedNotes); setNotesEditing(false); }} className="btn-secondary">Cancelar</button>
+              <button type="button" onClick={saveNotes} className="btn-primary">Salvar anotação</button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {savedNotes.trim() ? (
+              <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-4">
+                <p className="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-wrap leading-relaxed">{savedNotes}</p>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-8">Nenhuma anotação ainda para este tópico.</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={closeNotes} className="btn-secondary">Fechar</button>
+              <button type="button" onClick={() => setNotesEditing(true)} className="btn-primary">
+                <Pencil className="w-4 h-4" /> {savedNotes.trim() ? 'Editar anotação' : 'Escrever anotação'}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       {importModal}
