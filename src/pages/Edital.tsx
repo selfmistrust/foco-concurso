@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  Check, ChevronDown, ChevronRight, ClipboardPaste, Download, Layers, Pencil,
+  Check, ChevronDown, ChevronRight, ClipboardPaste, Download, Layers, NotebookPen, Pencil,
   Plus, School, Trash2, Upload,
 } from 'lucide-react';
 import { AppData, Concurso, Disciplina, DISCIPLINA_COLORS, Topico, uid } from '@/lib/types';
@@ -46,6 +46,8 @@ export function Edital({ data, update }: Props) {
   const [editConcId, setEditConcId] = useState<string | null>(null);
   const [editDiscId, setEditDiscId] = useState<string | null>(null);
   const [editTopico, setEditTopico] = useState<Topico | null>(null);
+  const [expandedTopicoId, setExpandedTopicoId] = useState<string | null>(null);
+  const [notesDraft, setNotesDraft] = useState('');
   const [pendingDelete, setPendingDelete] = useState<{ kind: 'disciplina' | 'topico' | 'concurso'; item: Disciplina | Topico | Concurso } | null>(null);
 
   const [concNome, setConcNome] = useState('');
@@ -108,6 +110,23 @@ export function Edital({ data, update }: Props) {
       topicos: prev.topicos.map((t) => (t.id === editTopico.id ? { ...t, nome: editTopico.nome.trim() } : t)),
     }));
     setEditTopico(null);
+  }
+
+  function toggleExpandTopico(t: Topico) {
+    if (expandedTopicoId === t.id) {
+      setExpandedTopicoId(null);
+    } else {
+      setExpandedTopicoId(t.id);
+      setNotesDraft(t.anotacoes ?? '');
+    }
+  }
+
+  function saveNotes(topicoId: string) {
+    update((prev) => ({
+      ...prev,
+      topicos: prev.topicos.map((t) => (t.id === topicoId ? { ...t, anotacoes: notesDraft } : t)),
+    }));
+    setExpandedTopicoId(null);
   }
 
   function addConcurso() {
@@ -183,7 +202,7 @@ export function Edital({ data, update }: Props) {
       ...prev,
       topicos: [...prev.topicos, {
         id: uid(), disciplina_id: disciplinaId, nome: topicName.trim(),
-        teoria_lida: false, resumo_feito: false, revisao1_feita: false, revisao2_feita: false, revisao3_feita: false,
+        teoria_lida: false, resumo_feito: false, revisao1_feita: false, revisao2_feita: false, revisao3_feita: false, anotacoes: '',
       }],
     }));
     setTopicName('');
@@ -201,6 +220,7 @@ export function Edital({ data, update }: Props) {
           id: uid(), disciplina_id: disciplinaId, nome,
           teoria_lida: false, resumo_feito: false,
           revisao1_feita: false, revisao2_feita: false, revisao3_feita: false,
+          anotacoes: '',
         })),
       ],
     }));
@@ -435,9 +455,22 @@ export function Edital({ data, update }: Props) {
                     {tops.length === 0 && (
                       <p className="text-sm text-slate-400 dark:text-slate-500 py-2">Nenhum tópico cadastrado nesta disciplina.</p>
                     )}
-                    {tops.map((t) => (
-                      <div key={t.id} className="group flex flex-col md:flex-row md:items-center gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                        <p className="flex-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t.nome}</p>
+                    {tops.map((t) => {
+                      const isExpanded = expandedTopicoId === t.id;
+                      const hasNotes = (t.anotacoes ?? '').trim().length > 0;
+                      return (
+                        <div key={t.id} className="group rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleExpandTopico(t)}
+                              title={isExpanded ? 'Fechar anotações' : 'Abrir e fazer anotações'}
+                              className="flex-1 min-w-0 flex items-center gap-1.5 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                            >
+                              {isExpanded ? <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
+                              <span className="truncate">{t.nome}</span>
+                              {hasNotes && <NotebookPen className="w-4 h-4 text-amber-500 shrink-0" />}
+                            </button>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <button
                             type="button"
@@ -476,9 +509,28 @@ export function Edital({ data, update }: Props) {
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
+                          </div>
+                          {isExpanded && (
+                            <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700/60 space-y-2">
+                              <label className="label" htmlFor={`notes-${t.id}`}>Suas anotações</label>
+                              <textarea
+                                id={`notes-${t.id}`}
+                                className="input min-h-[110px]"
+                                value={notesDraft}
+                                onChange={(e) => setNotesDraft(e.target.value)}
+                                placeholder="Escreva aqui resumos, regras, pegadinhas e o que mais ajudar na revisão..."
+                                autoFocus
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button type="button" onClick={() => setExpandedTopicoId(null)} className="btn-secondary text-xs">Fechar</button>
+                                <button type="button" onClick={() => saveNotes(t.id)} className="btn-primary text-xs">Salvar anotação</button>
+                              </div>
+                            </div>
+                          )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                     <div className="flex items-center justify-between gap-2 pt-1">
                       <div className="flex items-center gap-4">
                         <button onClick={() => setNewTopicBy(d.id)} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">

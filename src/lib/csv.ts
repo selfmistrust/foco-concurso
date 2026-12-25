@@ -158,6 +158,7 @@ export function importEditalCSV(data: AppData, text: string): EditalImportResult
         revisao1_feita: flags[2] ?? false,
         revisao2_feita: flags[3] ?? false,
         revisao3_feita: flags[4] ?? false,
+        anotacoes: '',
       });
       novosTopicos++;
     }

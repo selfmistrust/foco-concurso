@@ -72,6 +72,7 @@ export async function fetchAll(): Promise<AppData | null> {
     for (const [k, rows] of results) {
       (out[k] as unknown[]) = rows;
     }
+    out.topicos = out.topicos.map((t) => ({ ...t, anotacoes: t.anotacoes ?? '' }));
     return out;
   } catch (e) {
     console.error('Supabase fetch failed, using local storage:', e);
@@ -133,6 +134,7 @@ function seededTopic(disciplinaId: string, nome: string, flags: Partial<Topico> 
     revisao1_feita: false,
     revisao2_feita: false,
     revisao3_feita: false,
+    anotacoes: '',
     ...flags,
   };
 }
@@ -303,5 +305,6 @@ export function parseImportJSON(text: string): AppData {
       (result[key] as unknown[]) = data[key] as unknown[];
     }
   }
+  result.topicos = result.topicos.map((t) => ({ ...t, anotacoes: t.anotacoes ?? '' }));
   return result;
 }

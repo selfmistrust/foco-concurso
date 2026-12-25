@@ -1,0 +1,1 @@
+ALTER TABLE topicos ADD COLUMN IF NOT EXISTS anotacoes text NOT NULL DEFAULT '';

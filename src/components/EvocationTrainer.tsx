@@ -196,6 +196,13 @@ export function EvocationTrainer({ data, update }: Props) {
                   </div>
                 )}
 
+                {current.anotacoes?.trim() && (
+                  <div className="mt-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-3 text-left">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400 mb-1">Suas anotações</p>
+                    <p className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap">{current.anotacoes}</p>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap justify-center gap-2 mt-5">
                   <button
                     onClick={() => answer(true)}

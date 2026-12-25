@@ -23,6 +23,7 @@ export interface Topico {
   revisao1_feita: boolean;
   revisao2_feita: boolean;
   revisao3_feita: boolean;
+  anotacoes: string;
 }
 
 export interface SessaoEstudo {
