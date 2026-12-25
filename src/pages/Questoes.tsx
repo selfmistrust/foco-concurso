@@ -6,7 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { AppData, BANCAS, BateriaQuestoes, Simulado, formatDateBR, todayISO, uid } from '@/lib/types';
 import { batteryStatus, sortBaterias } from '@/lib/stats';
 import { planSpacedReviews } from '@/lib/reviews';
-import { Modal, EmptyState, Select } from '@/components/ui';
+import { ConfirmModal, Modal, EmptyState, Select } from '@/components/ui';
 
 interface Props {
   data: AppData;
@@ -23,6 +23,7 @@ export function Questoes({ data, update }: Props) {
   const [tab, setTab] = useState<'baterias' | 'simulados'>('baterias');
   const [showBat, setShowBat] = useState(false);
   const [showSim, setShowSim] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ tipo: 'bateria' | 'simulado'; id: string } | null>(null);
 
   // Bateria form
   const [editBatId, setEditBatId] = useState<string | null>(null);
@@ -277,7 +278,7 @@ export function Questoes({ data, update }: Props) {
                           <Copy className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => { if (confirm('Excluir esta bateria?')) update((prev) => ({ ...prev, baterias: prev.baterias.filter((x) => x.id !== b.id) })); }}
+                          onClick={() => setPendingDelete({ tipo: 'bateria', id: b.id })}
                           title="Excluir bateria"
                           className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors">
                           <Trash2 className="w-4 h-4" />
@@ -360,7 +361,7 @@ export function Questoes({ data, update }: Props) {
                         <Copy className="w-4 h-4" />
                       </button>
                       <button
-                        onClick={() => { if (confirm('Excluir este simulado?')) update((prev) => ({ ...prev, simulados: prev.simulados.filter((x) => x.id !== s.id) })); }}
+                        onClick={() => setPendingDelete({ tipo: 'simulado', id: s.id })}
                         title="Excluir simulado"
                         className="p-2 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors">
                         <Trash2 className="w-4 h-4" />
@@ -476,6 +477,22 @@ export function Questoes({ data, update }: Props) {
           </button>
         </div>
       </Modal>
+
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title={pendingDelete?.tipo === 'bateria' ? 'Excluir bateria' : 'Excluir simulado'}
+        message={pendingDelete?.tipo === 'bateria' ? 'Excluir esta bateria de questões?' : 'Excluir este simulado?'}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          if (pendingDelete.tipo === 'bateria') {
+            update((prev) => ({ ...prev, baterias: prev.baterias.filter((x) => x.id !== pendingDelete.id) }));
+          } else {
+            update((prev) => ({ ...prev, simulados: prev.simulados.filter((x) => x.id !== pendingDelete.id) }));
+          }
+          setPendingDelete(null);
+        }}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Database, Download, Moon, Sun, Trash2, Upload, Wifi, WifiOff } from 'lu
 import { AppData } from '@/lib/types';
 import { exportJSON, parseImportJSON } from '@/lib/store';
 import { isSupabaseEnabled } from '@/lib/supabase';
+import { ConfirmModal } from '@/components/ui';
 
 interface Props {
   data: AppData;
@@ -16,7 +17,7 @@ interface Props {
 export function Configuracoes({ data, replaceAll, resetAll, dark, toggleDark, backend }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState('');
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
 
   function download() {
     const blob = new Blob([exportJSON(data)], { type: 'application/json' });
@@ -103,19 +104,19 @@ export function Configuracoes({ data, replaceAll, resetAll, dark, toggleDark, ba
         <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">
           Remove todos os dados de exemplo e registros, começando do zero.
         </p>
-        {confirmReset ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-medium text-rose-600 dark:text-rose-400">Tem certeza? Esta ação não pode ser desfeita.</span>
-            <button onClick={() => { resetAll(); setConfirmReset(false); setMsg('Dados limpos. Comece do zero cadastrando seu edital!'); }}
-              className="btn-danger">Sim, apagar tudo</button>
-            <button onClick={() => setConfirmReset(false)} className="btn-secondary">Cancelar</button>
-          </div>
-        ) : (
-          <button onClick={() => setConfirmReset(true)} className="btn-danger">
-            <Trash2 className="w-4 h-4" /> Limpar dados de exemplo e começar do zero
-          </button>
-        )}
+        <button onClick={() => setShowResetModal(true)} className="btn-danger">
+          <Trash2 className="w-4 h-4" /> Limpar dados de exemplo e começar do zero
+        </button>
       </div>
+
+      <ConfirmModal
+        open={showResetModal}
+        title="Limpar todos os dados"
+        message="Remove todos os dados de exemplo e registros, começando do zero. Esta ação não pode ser desfeita."
+        confirmLabel="Apagar tudo"
+        onCancel={() => setShowResetModal(false)}
+        onConfirm={() => { resetAll(); setShowResetModal(false); setMsg('Dados limpos. Comece do zero cadastrando seu edital!'); }}
+      />
     </div>
   );
 }

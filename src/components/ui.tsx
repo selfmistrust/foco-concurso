@@ -1,6 +1,6 @@
 import { Children, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Check, X } from 'lucide-react';
+import { ChevronDown, Check, Trash2, X } from 'lucide-react';
 
 interface SelectOption {
   value: string;
@@ -216,6 +216,27 @@ export function Modal({ open, onClose, title, description, icon, tone = 'indigo'
         </div>
       </div>
     </div>
+  );
+}
+
+/** Personalized replacement for the browser's native confirm() on destructive actions. */
+export function ConfirmModal({ open, title, message, confirmLabel = 'Excluir', onCancel, onConfirm }: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Modal open={open} onClose={onCancel} title={title} description={message} tone="rose" icon={<Trash2 className="w-5 h-5" />}>
+      <div className="flex justify-end gap-2 pt-1">
+        <button type="button" onClick={onCancel} className="btn-secondary">Cancelar</button>
+        <button type="button" onClick={onConfirm} className="btn-danger">
+          <Trash2 className="w-4 h-4" /> {confirmLabel}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

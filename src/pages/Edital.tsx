@@ -6,7 +6,7 @@ import {
 import { AppData, Concurso, Disciplina, DISCIPLINA_COLORS, Topico, uid } from '@/lib/types';
 import { disciplinaProgress, overallEditalProgress } from '@/lib/stats';
 import { downloadText, editalToCSV, importEditalCSV } from '@/lib/csv';
-import { Modal, ProgressBar, EmptyState, Select } from '@/components/ui';
+import { ConfirmModal, Modal, ProgressBar, EmptyState, Select } from '@/components/ui';
 
 interface Props {
   data: AppData;
@@ -46,6 +46,7 @@ export function Edital({ data, update }: Props) {
   const [editConcId, setEditConcId] = useState<string | null>(null);
   const [editDiscId, setEditDiscId] = useState<string | null>(null);
   const [editTopico, setEditTopico] = useState<Topico | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ kind: 'disciplina' | 'topico' | 'concurso'; item: Disciplina | Topico | Concurso } | null>(null);
 
   const [concNome, setConcNome] = useState('');
   const [concOrgao, setConcOrgao] = useState('');
@@ -215,7 +216,6 @@ export function Edital({ data, update }: Props) {
   }
 
   function deleteDisciplina(d: Disciplina) {
-    if (!confirm(`Excluir "${d.nome}" e todos os seus tópicos, sessões e registros?`)) return;
     update((prev) => ({
       ...prev,
       disciplinas: prev.disciplinas.filter((x) => x.id !== d.id),
@@ -229,9 +229,34 @@ export function Edital({ data, update }: Props) {
   }
 
   function deleteTopico(t: Topico) {
-    if (!confirm(`Excluir o tópico "${t.nome}"?`)) return;
     update((prev) => ({ ...prev, topicos: prev.topicos.filter((x) => x.id !== t.id) }));
   }
+
+  function confirmPendingDelete() {
+    if (!pendingDelete) return;
+    if (pendingDelete.kind === 'disciplina') {
+      deleteDisciplina(pendingDelete.item as Disciplina);
+    } else if (pendingDelete.kind === 'topico') {
+      deleteTopico(pendingDelete.item as Topico);
+    } else {
+      const c = pendingDelete.item as Concurso;
+      update((prev) => ({ ...prev, concursos: prev.concursos.filter((x) => x.id !== c.id) }));
+    }
+    setPendingDelete(null);
+  }
+
+  const pendingTitle = pendingDelete?.kind === 'topico'
+    ? 'Excluir tópico'
+    : pendingDelete?.kind === 'concurso'
+      ? 'Excluir concurso'
+      : 'Excluir disciplina';
+  const pendingMessage = !pendingDelete
+    ? ''
+    : pendingDelete.kind === 'disciplina'
+      ? `Excluir "${(pendingDelete.item as Disciplina).nome}" e todos os seus tópicos, sessões e registros?`
+      : pendingDelete.kind === 'topico'
+        ? `Excluir o tópico "${(pendingDelete.item as Topico).nome}"?`
+        : `Excluir o concurso "${(pendingDelete.item as Concurso).nome}"?`;
 
   const importModal = (
     <Modal open={showImport} onClose={() => setShowImport(false)} title="Importar disciplinas e tópicos (CSV)" wide tone="emerald"
@@ -356,7 +381,7 @@ export function Edital({ data, update }: Props) {
             <Pencil className="w-4 h-4" />
           </button>
           <button
-            onClick={() => { if (confirm(`Excluir o concurso "${c.nome}"?`)) update((prev) => ({ ...prev, concursos: prev.concursos.filter((x) => x.id !== c.id) })); }}
+            onClick={() => setPendingDelete({ kind: 'concurso', item: c })}
             className="p-2 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
             title="Excluir concurso"
           >
@@ -445,7 +470,7 @@ export function Edital({ data, update }: Props) {
                             <Pencil className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => deleteTopico(t)}
+                            onClick={() => setPendingDelete({ kind: 'topico', item: t })}
                             className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100"
                             title="Excluir tópico"
                           >
@@ -468,7 +493,7 @@ export function Edital({ data, update }: Props) {
                         <button onClick={() => openEditDisciplina(d)} className="text-sm text-slate-400 hover:text-indigo-500 flex items-center gap-1">
                           <Pencil className="w-4 h-4" /> Editar disciplina
                         </button>
-                        <button onClick={() => deleteDisciplina(d)} className="text-sm text-slate-400 hover:text-rose-500 flex items-center gap-1">
+                        <button onClick={() => setPendingDelete({ kind: 'disciplina', item: d })} className="text-sm text-slate-400 hover:text-rose-500 flex items-center gap-1">
                           <Trash2 className="w-4 h-4" /> Excluir disciplina
                         </button>
                       </div>
@@ -552,6 +577,14 @@ export function Edital({ data, update }: Props) {
       </Modal>
 
       {importModal}
+
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title={pendingTitle}
+        message={pendingMessage}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmPendingDelete}
+      />
     </div>
   );
 }

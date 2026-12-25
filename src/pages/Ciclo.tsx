@@ -3,7 +3,7 @@ import { ArrowRight, CheckCircle2, Clock, GripVertical, Plus, Repeat, Sparkles, 
 import { AppData, Disciplina, uid } from '@/lib/types';
 import { planSpacedReviews } from '@/lib/reviews';
 import { disciplinaProgress } from '@/lib/stats';
-import { Modal, Select } from '@/components/ui';
+import { ConfirmModal, Modal, Select } from '@/components/ui';
 
 interface Props {
   data: AppData;
@@ -101,6 +101,7 @@ export function Ciclo({ data, update }: Props) {
   const [genOrder, setGenOrder] = useState<string[]>([]);
   const [dragPreviewId, setDragPreviewId] = useState<string | null>(null);
   const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
+  const [pendingRemoveId, setPendingRemoveId] = useState<string | null>(null);
 
   const blocos = data.blocos.slice().sort((a, b) => a.ordem - b.ordem);
   // Index of the block currently being studied (cycle position)
@@ -407,7 +408,7 @@ export function Ciclo({ data, update }: Props) {
                 </p>
                 <span className="badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{b.horas}h</span>
                 {isCurrent && <ArrowRight className="w-4 h-4 text-indigo-500" />}
-                <button onClick={() => removeBloco(b.id)} title="Remover bloco"
+                <button onClick={() => setPendingRemoveId(b.id)} title="Remover bloco"
                   className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors shrink-0">
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -509,6 +510,15 @@ export function Ciclo({ data, update }: Props) {
           </button>
         </div>
       </Modal>
+
+      <ConfirmModal
+        open={pendingRemoveId !== null}
+        title="Remover bloco"
+        message="Remover este bloco do ciclo de estudos?"
+        confirmLabel="Remover bloco"
+        onCancel={() => setPendingRemoveId(null)}
+        onConfirm={() => { if (pendingRemoveId) removeBloco(pendingRemoveId); setPendingRemoveId(null); }}
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { BookOpen, Cat, NotebookPen, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import { AppData, Erro, formatDateBR, todayISO, uid } from '@/lib/types';
-import { Modal, EmptyState, Select } from '@/components/ui';
+import { ConfirmModal, Modal, EmptyState, Select } from '@/components/ui';
 
 interface Props {
   data: AppData;
@@ -12,6 +12,7 @@ export function CadernoErros({ data, update }: Props) {
   const [showAdd, setShowAdd] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [filtroDisc, setFiltroDisc] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Erro | null>(null);
   const [busca, setBusca] = useState('');
 
   const [disciplinaId, setDisciplinaId] = useState('');
@@ -157,7 +158,7 @@ export function CadernoErros({ data, update }: Props) {
                       title="Editar registro">
                       <Pencil className="w-4 h-4" />
                     </button>
-                    <button onClick={() => { if (confirm('Excluir este registro?')) update((prev) => ({ ...prev, erros: prev.erros.filter((x) => x.id !== e.id) })); }}
+                    <button onClick={() => setPendingDelete(e)}
                       className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors"
                       title="Excluir registro">
                       <Trash2 className="w-4 h-4" />
@@ -238,6 +239,17 @@ export function CadernoErros({ data, update }: Props) {
           </button>
         </div>
       </Modal>
+
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title="Excluir registro"
+        message="Excluir este registro do caderno de erros?"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) update((prev) => ({ ...prev, erros: prev.erros.filter((x) => x.id !== pendingDelete.id) }));
+          setPendingDelete(null);
+        }}
+      />
     </div>
   );
 }

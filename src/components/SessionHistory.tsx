@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Clock, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { AppData, SessaoEstudo, formatDateBR, formatSeconds, todayISO, uid } from '@/lib/types';
 import { planSpacedReviews } from '@/lib/reviews';
-import { EmptyState, Modal, Select } from '@/components/ui';
+import { ConfirmModal, EmptyState, Modal, Select } from '@/components/ui';
 
 interface Props {
   data: AppData;
@@ -35,6 +35,7 @@ export function SessionHistory({ data, update }: Props) {
   const [eData, setEData] = useState(todayISO());
   const [eModo, setEModo] = useState<SessaoEstudo['modo']>('livre');
   const [agendar, setAgendar] = useState(true);
+  const [pendingDelete, setPendingDelete] = useState<SessaoEstudo | null>(null);
 
   const sessoes = data.sessoes
     .filter((s) => !filterDisc || s.disciplina_id === filterDisc)
@@ -93,7 +94,6 @@ export function SessionHistory({ data, update }: Props) {
   }
 
   function remove(s: SessaoEstudo) {
-    if (!confirm('Excluir esta sessão de estudo?')) return;
     update((prev) => ({ ...prev, sessoes: prev.sessoes.filter((x) => x.id !== s.id) }));
   }
 
@@ -145,7 +145,7 @@ export function SessionHistory({ data, update }: Props) {
                     className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 transition-colors">
                     <Pencil className="w-4 h-4" />
                   </button>
-                  <button onClick={() => remove(s)} title="Excluir sessão"
+                  <button onClick={() => setPendingDelete(s)} title="Excluir sessão"
                     className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors">
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -210,6 +210,14 @@ export function SessionHistory({ data, update }: Props) {
           </button>
         </div>
       </Modal>
+
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title="Excluir sessão"
+        message="Excluir esta sessão de estudo? As horas serão removidas do seu histórico."
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => { if (pendingDelete) remove(pendingDelete); setPendingDelete(null); }}
+      />
     </div>
   );
 }
