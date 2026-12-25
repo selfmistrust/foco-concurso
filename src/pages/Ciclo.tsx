@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, Clock, Plus, Repeat, Sparkles, Trash2, Zap } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, GripVertical, Plus, Repeat, Sparkles, Trash2, Zap } from 'lucide-react';
 import { AppData, Disciplina, uid } from '@/lib/types';
 import { planSpacedReviews } from '@/lib/reviews';
 import { disciplinaProgress } from '@/lib/stats';
@@ -80,6 +80,8 @@ export function Ciclo({ data, update }: Props) {
   const [showGenerate, setShowGenerate] = useState(false);
   const [genHours, setGenHours] = useState('10');
   const [genStrategy, setGenStrategy] = useState<EstrategiaCiclo>('peso');
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
 
   const blocos = data.blocos.slice().sort((a, b) => a.ordem - b.ordem);
   // Index of the block currently being studied (cycle position)
@@ -157,13 +159,17 @@ export function Ciclo({ data, update }: Props) {
     }
   }
 
-  function moveBloco(id: string, direction: -1 | 1) {
-    const index = blocos.findIndex((b) => b.id === id);
-    const target = index + direction;
-    if (index < 0 || target < 0 || target >= blocos.length) return;
+  // ---- Drag & drop reordering ----
+  function reorderBloco(draggedId: string, insertAt: number) {
+    const from = blocos.findIndex((b) => b.id === draggedId);
+    if (from < 0) return;
     const reordered = [...blocos];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(target, 0, moved);
+    const [moved] = reordered.splice(from, 1);
+    let to = insertAt;
+    if (to > from) to -= 1;
+    to = Math.max(0, Math.min(reordered.length, to));
+    reordered.splice(to, 0, moved);
+    if (reordered.every((b, i) => b.id === blocos[i].id)) return;
     // Keep the "current block" highlight on the same block after reordering.
     const currentId = blocos[current]?.id;
     update((prev) => ({
@@ -171,6 +177,34 @@ export function Ciclo({ data, update }: Props) {
       blocos: reordered.map((b, i) => ({ ...b, ordem: i })),
     }));
     if (currentId) setCurrent(Math.max(0, reordered.findIndex((b) => b.id === currentId)));
+  }
+
+  function handleDragStart(e: React.DragEvent, id: string) {
+    setDragId(id);
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', id); } catch { /* synthetic events may reject setData */ }
+    }
+  }
+
+  function handleDragOver(e: React.DragEvent, index: number) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > rect.top + rect.height / 2;
+    setDropIndex(after ? index + 1 : index);
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    if (dragId !== null && dropIndex !== null) reorderBloco(dragId, dropIndex);
+    setDragId(null);
+    setDropIndex(null);
+  }
+
+  function endDrag() {
+    setDragId(null);
+    setDropIndex(null);
   }
 
   function concluirBloco() {
@@ -249,14 +283,26 @@ export function Ciclo({ data, update }: Props) {
           </p>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2"
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropIndex(null); }}>
           {blocos.map((b, i) => {
             const d = data.disciplinas.find((x) => x.id === b.disciplina_id);
             const isCurrent = i === current;
             const isPast = i < current;
             return (
               <div key={b.id}
-                className={`card p-4 flex items-center gap-3 transition-all ${isCurrent ? 'ring-2 ring-indigo-500' : isPast ? 'opacity-60' : ''}`}>
+                draggable
+                onDragStart={(e) => handleDragStart(e, b.id)}
+                onDragOver={(e) => handleDragOver(e, i)}
+                onDrop={handleDrop}
+                onDragEnd={endDrag}
+                title="Arraste para reordenar"
+                className={`card p-4 flex items-center gap-3 transition-all cursor-grab active:cursor-grabbing ${
+                  isCurrent ? 'ring-2 ring-indigo-500' : isPast ? 'opacity-60' : ''
+                } ${dragId === b.id ? 'opacity-40' : ''} ${
+                  dropIndex === i ? 'border-t-2 border-t-indigo-500' : ''
+                } ${dropIndex === i + 1 ? 'border-b-2 border-b-indigo-500' : ''}`}>
+                <GripVertical className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" />
                 <span className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${
                   isPast ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400'
                     : isCurrent ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
@@ -269,25 +315,15 @@ export function Ciclo({ data, update }: Props) {
                 </p>
                 <span className="badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{b.horas}h</span>
                 {isCurrent && <ArrowRight className="w-4 h-4 text-indigo-500" />}
-                <div className="flex items-center gap-0.5">
-                  <button onClick={() => moveBloco(b.id, -1)} disabled={i === 0} title="Mover para cima"
-                    className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-slate-300 dark:disabled:hover:text-slate-600 transition-colors">
-                    <ArrowUp className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => moveBloco(b.id, 1)} disabled={i === blocos.length - 1} title="Mover para baixo"
-                    className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-indigo-500 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-slate-300 dark:disabled:hover:text-slate-600 transition-colors">
-                    <ArrowDown className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => removeBloco(b.id)} title="Remover bloco"
-                    className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                <button onClick={() => removeBloco(b.id)} title="Remover bloco"
+                  className="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             );
           })}
           <p className="text-xs text-slate-400 dark:text-slate-500 text-center pt-2">
-            Use as setas para reordenar os blocos. Ao concluir o último bloco, o ciclo recomeça automaticamente do primeiro.
+            Arraste os blocos para reordenar. Ao concluir o último bloco, o ciclo recomeça automaticamente do primeiro.
           </p>
         </div>
       )}
@@ -358,7 +394,7 @@ export function Ciclo({ data, update }: Props) {
                 ))}
               </ul>
               <p className="text-xs text-slate-400 dark:text-slate-500">
-                Ao confirmar, os blocos atuais serão substituídos. Você pode reordenar depois com as setas.
+                Ao confirmar, os blocos atuais serão substituídos. Você pode reordenar depois arrastando os blocos.
               </p>
             </div>
           )}

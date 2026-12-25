@@ -160,31 +160,13 @@ export function Select({ value = '', onChange, disabled = false, className = '',
 
 export type ModalTone = 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet';
 
-const MODAL_TONES: Record<ModalTone, { bar: string; chip: string }> = {
-  indigo: {
-    bar: 'from-indigo-500 via-sky-400 to-emerald-400',
-    chip: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400',
-  },
-  emerald: {
-    bar: 'from-emerald-500 via-teal-400 to-sky-400',
-    chip: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400',
-  },
-  amber: {
-    bar: 'from-amber-500 via-orange-400 to-rose-400',
-    chip: 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400',
-  },
-  rose: {
-    bar: 'from-rose-500 via-pink-400 to-amber-400',
-    chip: 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400',
-  },
-  sky: {
-    bar: 'from-sky-500 via-cyan-400 to-indigo-400',
-    chip: 'bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400',
-  },
-  violet: {
-    bar: 'from-violet-500 via-fuchsia-400 to-sky-400',
-    chip: 'bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400',
-  },
+const MODAL_TONES: Record<ModalTone, { chip: string }> = {
+  indigo: { chip: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400' },
+  emerald: { chip: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400' },
+  amber: { chip: 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400' },
+  rose: { chip: 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400' },
+  sky: { chip: 'bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400' },
+  violet: { chip: 'bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400' },
 };
 
 export function Modal({ open, onClose, title, description, icon, tone = 'indigo', wide = false, children }: {
@@ -209,8 +191,7 @@ export function Modal({ open, onClose, title, description, icon, tone = 'indigo'
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm animate-fade-in" onClick={onClose} />
       <div className={`card relative w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl shadow-slate-950/30 ring-1 ring-slate-900/5 dark:ring-white/10 animate-modal-in !p-0`}>
-        <div className={`h-1.5 bg-gradient-to-r ${colors.bar}`} aria-hidden="true" />
-        <div className="p-6 pt-5">
+        <div className="p-6">
           <div className="flex items-start justify-between gap-3 mb-5">
             <div className="flex items-start gap-3 min-w-0">
               {icon && (
