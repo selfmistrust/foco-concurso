@@ -169,9 +169,9 @@ const MODAL_TONES: Record<ModalTone, { chip: string }> = {
   violet: { chip: 'bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400' },
 };
 
-export function Modal({ open, onClose, title, description, icon, tone = 'indigo', wide = false, children }: {
+export function Modal({ open, onClose, title, description, icon, tone = 'indigo', wide = false, extraWide = false, children }: {
   open: boolean; onClose: () => void; title: string;
-  description?: string; icon?: ReactNode; tone?: ModalTone; wide?: boolean; children: ReactNode;
+  description?: string; icon?: ReactNode; tone?: ModalTone; wide?: boolean; extraWide?: boolean; children: ReactNode;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -190,7 +190,7 @@ export function Modal({ open, onClose, title, description, icon, tone = 'indigo'
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm animate-fade-in" onClick={onClose} />
-      <div className={`card relative w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl shadow-slate-950/30 ring-1 ring-slate-900/5 dark:ring-white/10 animate-modal-in !p-0`}>
+      <div className={`card relative w-full ${extraWide ? 'max-w-4xl' : wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl shadow-slate-950/30 ring-1 ring-slate-900/5 dark:ring-white/10 animate-modal-in !p-0`}>
         <div className="p-6">
           <div className="flex items-start justify-between gap-3 mb-5">
             <div className="flex items-start gap-3 min-w-0">

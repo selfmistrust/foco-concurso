@@ -80,6 +80,68 @@
 .animate-fade-in {
   animation: fade-in 0.18s ease-out both;
 }
+
+/* Rendered rich text (notes): paragraphs, headings, lists, quotes, code */
+.rich-text p {
+  margin-bottom: 0.5em;
+}
+.rich-text p:last-child,
+.rich-text ul:last-child,
+.rich-text ol:last-child,
+.rich-text blockquote:last-child {
+  margin-bottom: 0;
+}
+.rich-text h3 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  margin: 0.75em 0 0.35em;
+}
+.rich-text h4 {
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 0.65em 0 0.3em;
+}
+.rich-text h5 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  margin: 0.6em 0 0.3em;
+}
+.rich-text ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+  margin-bottom: 0.5em;
+}
+.rich-text ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+  margin-bottom: 0.5em;
+}
+.rich-text li {
+  margin-bottom: 0.15em;
+}
+.rich-text blockquote {
+  border-left: 3px solid rgba(245, 158, 11, 0.55);
+  padding-left: 0.75rem;
+  font-style: italic;
+  margin-bottom: 0.5em;
+}
+.rich-text code {
+  background: rgba(15, 23, 42, 0.08);
+  padding: 0.1em 0.35em;
+  border-radius: 0.375rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+}
+.dark .rich-text code {
+  background: rgba(255, 255, 255, 0.12);
+}
+.rich-text a {
+  color: #4f46e5;
+  text-decoration: underline;
+}
+.dark .rich-text a {
+  color: #818cf8;
+}
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-in,
   .animate-fade-in {

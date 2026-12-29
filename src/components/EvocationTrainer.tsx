@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Brain, Check, Eye, RotateCcw, Shuffle, X } from 'lucide-react';
 import { AppData, Topico, addDaysISO, uid } from '@/lib/types';
 import { EmptyState } from '@/components/ui';
+import { RichText } from '@/components/RichText';
 
 const ROUND_SIZE = 8;
 
@@ -199,7 +200,7 @@ export function EvocationTrainer({ data, update }: Props) {
                 {current.anotacoes?.trim() && (
                   <div className="mt-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-3 text-left">
                     <p className="text-xs font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400 mb-1">Suas anotações</p>
-                    <p className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap">{current.anotacoes}</p>
+                    <RichText text={current.anotacoes} className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed" />
                   </div>
                 )}
 

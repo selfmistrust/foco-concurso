@@ -1,12 +1,14 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Check, ChevronDown, ChevronRight, ClipboardPaste, Download, Layers, NotebookPen, Pencil,
-  Plus, School, Trash2, Upload,
+  Bold, Check, ChevronDown, ChevronRight, ClipboardPaste, Code, Download, Heading2, Italic,
+  Layers, Link, List, NotebookPen, Pencil,
+  Plus, Quote, School, Strikethrough, Trash2, Upload,
 } from 'lucide-react';
 import { AppData, Concurso, Disciplina, DISCIPLINA_COLORS, Topico, uid } from '@/lib/types';
 import { disciplinaProgress, overallEditalProgress } from '@/lib/stats';
 import { downloadText, editalToCSV, importEditalCSV } from '@/lib/csv';
 import { ConfirmModal, Modal, ProgressBar, EmptyState, Select } from '@/components/ui';
+import { RichText } from '@/components/RichText';
 
 interface Props {
   data: AppData;
@@ -48,6 +50,7 @@ export function Edital({ data, update }: Props) {
   const [editTopico, setEditTopico] = useState<Topico | null>(null);
   const [notesTopicId, setNotesTopicId] = useState<string | null>(null);
   const [notesEditing, setNotesEditing] = useState(false);
+  const notesTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [notesDraft, setNotesDraft] = useState('');
   const [pendingDelete, setPendingDelete] = useState<{ kind: 'disciplina' | 'topico' | 'concurso'; item: Disciplina | Topico | Concurso } | null>(null);
 
@@ -132,6 +135,54 @@ export function Edital({ data, update }: Props) {
       topicos: prev.topicos.map((t) => (t.id === notesTopicId ? { ...t, anotacoes: notesDraft } : t)),
     }));
     setNotesEditing(false);
+  }
+
+  type FormatKind = 'bold' | 'italic' | 'strike' | 'code' | 'link' | 'h2' | 'list' | 'quote';
+
+  function applyFormat(kind: FormatKind) {
+    const ta = notesTextareaRef.current;
+    if (!ta) return;
+    const start = ta.selectionStart ?? notesDraft.length;
+    const end = ta.selectionEnd ?? start;
+    if (kind === 'h2' || kind === 'list' || kind === 'quote') {
+      const prefix = kind === 'h2' ? '## ' : kind === 'list' ? '- ' : '> ';
+      const lineStart = notesDraft.lastIndexOf('\n', start - 1) + 1;
+      setNotesDraft(notesDraft.slice(0, lineStart) + prefix + notesDraft.slice(lineStart));
+      requestAnimationFrame(() => {
+        ta.focus();
+        const pos = lineStart + prefix.length + (end - start);
+        ta.setSelectionRange(pos, pos);
+      });
+      return;
+    }
+    const defaults: Record<string, string> = {
+      bold: 'negrito', italic: 'itálico', strike: 'tachado', code: 'código', link: 'texto',
+    };
+    const selected = notesDraft.slice(start, end) || defaults[kind];
+    const marker = kind === 'bold' ? '**' : kind === 'italic' ? '*' : kind === 'strike' ? '~~' : kind === 'code' ? '`' : '';
+    const replacement = kind === 'link' ? `[${selected}](https://)` : `${marker}${selected}${marker}`;
+    setNotesDraft(notesDraft.slice(0, start) + replacement + notesDraft.slice(end));
+    const innerStart = start + (kind === 'link' ? 1 : marker.length);
+    requestAnimationFrame(() => {
+      ta.focus();
+      ta.setSelectionRange(innerStart, innerStart + selected.length);
+    });
+  }
+
+  function formatButton(kind: FormatKind, title: string, icon: ReactNode) {
+    return (
+      <button
+        key={kind}
+        type="button"
+        title={title}
+        aria-label={title}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => applyFormat(kind)}
+        className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+      >
+        {icon}
+      </button>
+    );
   }
 
   function addConcurso() {
@@ -623,16 +674,33 @@ export function Edital({ data, update }: Props) {
         onClose={closeNotes}
         title={notesTopic?.nome ?? 'Anotações'}
         description={notesDisciplina ? `Anotações · ${notesDisciplina.nome}` : 'Anotações do tópico'}
-        tone="amber"
+        tone="amber" extraWide
         icon={<NotebookPen className="w-5 h-5" />}
       >
         {notesEditing ? (
-          <div className="space-y-4">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1.5">
+              {formatButton('bold', 'Negrito (Ctrl+B)', <Bold className="w-4 h-4" />)}
+              {formatButton('italic', 'Itálico (Ctrl+I)', <Italic className="w-4 h-4" />)}
+              {formatButton('strike', 'Tachado', <Strikethrough className="w-4 h-4" />)}
+              {formatButton('code', 'Código', <Code className="w-4 h-4" />)}
+              {formatButton('link', 'Link', <Link className="w-4 h-4" />)}
+              <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
+              {formatButton('h2', 'Título', <Heading2 className="w-4 h-4" />)}
+              {formatButton('list', 'Lista', <List className="w-4 h-4" />)}
+              {formatButton('quote', 'Citação', <Quote className="w-4 h-4" />)}
+            </div>
             <textarea
-              className="input min-h-[180px]"
+              ref={notesTextareaRef}
+              className="input min-h-[260px] leading-relaxed"
               value={notesDraft}
               onChange={(e) => setNotesDraft(e.target.value)}
-              placeholder="Escreva aqui resumos, regras, pegadinhas e o que mais ajudar na revisão..."
+              onKeyDown={(e) => {
+                const mod = e.ctrlKey || e.metaKey;
+                if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); applyFormat('bold'); }
+                else if (mod && e.key.toLowerCase() === 'i') { e.preventDefault(); applyFormat('italic'); }
+              }}
+              placeholder="Escreva aqui... Use a barra acima para negrito, itálico, títulos e listas."
               autoFocus
             />
             <div className="flex justify-end gap-2">
@@ -643,8 +711,8 @@ export function Edital({ data, update }: Props) {
         ) : (
           <div className="space-y-4">
             {savedNotes.trim() ? (
-              <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-4">
-                <p className="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-wrap leading-relaxed">{savedNotes}</p>
+              <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-5">
+                <RichText text={savedNotes} className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed" />
               </div>
             ) : (
               <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-8">Nenhuma anotação ainda para este tópico.</p>
